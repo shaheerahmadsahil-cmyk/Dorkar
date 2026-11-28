@@ -1,0 +1,184 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Heart, Minus, Plus, ShoppingCart, Star, Zap } from "lucide-react";
+import { useStore } from "./StoreProvider";
+import { formatBDT } from "@/lib/format";
+
+export interface ProductCardData {
+  id: string;
+  name: string;
+  nameBn?: string | null;
+  slug: string;
+  regularPrice: number;
+  discountPrice?: number | null;
+  discountPercent: number;
+  stock: number;
+  unit: string;
+  images: string[];
+  rating: number;
+  reviewCount: number;
+  badges: string[];
+  brand?: { name: string; slug: string } | null;
+  category?: { name: string; slug: string } | null;
+}
+
+export function ProductCard({ product }: { product: ProductCardData }) {
+  const router = useRouter();
+  const { addToCart, toggleWishlist, wishlistIds } = useStore();
+  const [qty, setQty] = useState(1);
+  const [adding, setAdding] = useState(false);
+
+  const isWishlisted = wishlistIds.includes(product.id);
+  const effectivePrice = product.discountPrice ?? product.regularPrice;
+  const isOutOfStock = product.stock <= 0;
+
+  const handleAdd = async (buyNow = false) => {
+    if (isOutOfStock || adding) return;
+    setAdding(true);
+    const ok = await addToCart(product.id, qty, !buyNow);
+    setAdding(false);
+    if (ok && buyNow) {
+      router.push("/checkout");
+    }
+  };
+
+  return (
+    <div className="group bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-lg hover:border-emerald-300 transition-all duration-200 flex flex-col">
+      {/* Image + Badges */}
+      <div className="relative bg-gray-50 aspect-square overflow-hidden p-3">
+        <Link href={`/products/${product.slug}`} className="block w-full h-full">
+          <img
+            src={product.images[0] || "/images/products/aci-pure-miniket-rice-5kg.svg"}
+            alt={product.name}
+            loading="lazy"
+            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+          />
+        </Link>
+
+        {/* Discount & Status Badges */}
+        <div className="absolute top-2.5 left-2.5 flex flex-col gap-1">
+          {product.discountPercent > 0 && (
+            <span className="bg-orange-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-full shadow-sm">
+              -{product.discountPercent}%
+            </span>
+          )}
+          {isOutOfStock ? (
+            <span className="bg-gray-800 text-white text-[11px] font-semibold px-2 py-0.5 rounded-full">
+              Out of Stock
+            </span>
+          ) : (
+            product.badges?.slice(0, 1).map((badge) => (
+              <span
+                key={badge}
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shadow-sm ${
+                  badge === "New"
+                    ? "bg-blue-600 text-white"
+                    : badge === "Best Seller"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {badge}
+              </span>
+            ))
+          )}
+        </div>
+
+        {/* Wishlist button */}
+        <button
+          onClick={() => toggleWishlist(product.id)}
+          aria-label="Toggle wishlist"
+          className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center border shadow-sm transition-colors ${
+            isWishlisted
+              ? "bg-red-50 border-red-200 text-red-500"
+              : "bg-white/90 border-gray-200 text-gray-500 hover:text-red-500"
+          }`}
+        >
+          <Heart className={`w-4 h-4 ${isWishlisted ? "fill-red-500" : ""}`} />
+        </button>
+      </div>
+
+      {/* Info */}
+      <div className="p-3.5 flex flex-col flex-1">
+        <div className="flex items-center justify-between text-[11px] text-gray-500 mb-1">
+          <span className="truncate font-medium text-emerald-700">{product.brand?.name || "DORKAR"}</span>
+          <span className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 shrink-0">{product.unit}</span>
+        </div>
+
+        <Link
+          href={`/products/${product.slug}`}
+          className="font-semibold text-sm text-gray-900 hover:text-emerald-700 line-clamp-2 min-h-[2.5rem] leading-snug"
+        >
+          {product.name}
+        </Link>
+
+        {/* Rating */}
+        <div className="flex items-center gap-1 mt-1.5 text-xs text-gray-600">
+          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+          <span className="font-semibold text-gray-800">{product.rating.toFixed(1)}</span>
+          <span className="text-gray-400">({product.reviewCount})</span>
+          <span className="ml-auto text-[11px] font-medium text-emerald-600">
+            {isOutOfStock ? "Out of stock" : `${product.stock} in stock`}
+          </span>
+        </div>
+
+        {/* Price */}
+        <div className="mt-2.5 flex items-baseline gap-2">
+          <span className="text-lg font-extrabold text-gray-900">{formatBDT(effectivePrice)}</span>
+          {product.discountPrice && product.discountPrice < product.regularPrice && (
+            <span className="text-xs text-gray-400 line-through">{formatBDT(product.regularPrice)}</span>
+          )}
+        </div>
+
+        {/* Quantity + Actions */}
+        <div className="mt-auto pt-3 space-y-2">
+          {!isOutOfStock && (
+            <div className="flex items-center justify-between border border-gray-200 rounded-lg px-2 py-1 bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                className="p-1 text-gray-600 hover:text-emerald-700"
+                aria-label="Decrease quantity"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-bold text-gray-800">{qty}</span>
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
+                className="p-1 text-gray-600 hover:text-emerald-700"
+                aria-label="Increase quantity"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={isOutOfStock || adding}
+              onClick={() => handleAdd(false)}
+              className="flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white text-xs font-semibold py-2 px-2 rounded-lg transition-colors"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              Add
+            </button>
+            <button
+              type="button"
+              disabled={isOutOfStock || adding}
+              onClick={() => handleAdd(true)}
+              className="flex items-center justify-center gap-1 bg-orange-500 hover:bg-orange-600 disabled:bg-gray-300 text-white text-xs font-semibold py-2 px-2 rounded-lg transition-colors"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Buy Now
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

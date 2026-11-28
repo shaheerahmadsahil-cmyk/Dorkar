@@ -1,0 +1,776 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  BarChart3,
+  Download,
+  Image as ImageIcon,
+  Layers,
+  MapPin,
+  Package,
+  Plus,
+  Settings,
+  ShoppingBag,
+  Tag,
+  Trash2,
+  Upload,
+  Users,
+  Zap,
+} from "lucide-react";
+import { useStore } from "@/components/StoreProvider";
+import { formatBDT } from "@/lib/format";
+
+type AdminTab = "overview" | "products" | "orders" | "categories" | "marketing" | "delivery" | "customers" | "settings";
+
+const ORDER_STATUSES = [
+  "PENDING",
+  "CONFIRMED",
+  "PROCESSING",
+  "PACKED",
+  "SHIPPED",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "CANCELLED",
+  "RETURNED",
+];
+
+export default function AdminDashboardPage() {
+  const { user, showToast } = useStore();
+  const [tab, setTab] = useState<AdminTab>("overview");
+  const [loading, setLoading] = useState(true);
+
+  // Analytics
+  const [analytics, setAnalytics] = useState<{
+    totalSales: number;
+    totalOrders: number;
+    totalCustomers: number;
+    totalProducts: number;
+    lowStockProducts: { id: string; name: string; sku: string; stock: number }[];
+    recentOrders: { id: string; orderNumber: string; customerName: string; totalAmount: number; status: string }[];
+    revenueChart: { date: string; label: string; revenue: number }[];
+  } | null>(null);
+
+  // Data lists
+  const [products, setProducts] = useState<any[]>([]);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [brands, setBrands] = useState<any[]>([]);
+  const [coupons, setCoupons] = useState<any[]>([]);
+  const [banners, setBanners] = useState<any[]>([]);
+  const [flashSales, setFlashSales] = useState<any[]>([]);
+  const [areas, setAreas] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [settings, setSettings] = useState<Record<string, any>>({});
+
+  // Product Form
+  const [pName, setPName] = useState("");
+  const [pNameBn, setPNameBn] = useState("");
+  const [pSku, setPSku] = useState("");
+  const [pRegPrice, setPRegPrice] = useState("");
+  const [pDiscPrice, setPDiscPrice] = useState("");
+  const [pStock, setPStock] = useState("50");
+  const [pUnit, setPUnit] = useState("1 kg");
+  const [pCatId, setPCatId] = useState("");
+  const [pBrandId, setPBrandId] = useState("");
+  const [pImageUrl, setPImageUrl] = useState("");
+  const [pDesc, setPDesc] = useState("");
+  const [csvText, setCsvText] = useState("");
+
+  // Category / Brand / Coupon / Banner / Area forms
+  const [catName, setCatName] = useState("");
+  const [catNameBn, setCatNameBn] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [couponCode, setCouponCode] = useState("");
+  const [couponVal, setCouponVal] = useState("10");
+  const [couponMin, setCouponMin] = useState("500");
+  const [bannerTitle, setBannerTitle] = useState("");
+  const [bannerSub, setBannerSub] = useState("");
+  const [bannerImg, setBannerImg] = useState("/images/banners/hero-fresh-grocery.svg");
+  const [areaDist, setAreaDist] = useState("Dhaka");
+  const [areaName, setAreaName] = useState("");
+  const [areaFee, setAreaFee] = useState("60");
+  const [areaFreeMin, setAreaFreeMin] = useState("1500");
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes] = await Promise.all([
+        fetch("/api/admin/analytics"),
+        fetch("/api/admin/products"),
+        fetch("/api/admin/orders"),
+        fetch("/api/admin/categories"),
+        fetch("/api/admin/brands"),
+        fetch("/api/admin/coupons"),
+        fetch("/api/admin/banners"),
+        fetch("/api/admin/flash-sales"),
+        fetch("/api/admin/delivery-areas"),
+        fetch("/api/admin/customers"),
+        fetch("/api/admin/settings"),
+      ]);
+      if (anRes.ok) setAnalytics(await anRes.json());
+      if (pRes.ok) setProducts((await pRes.json()).products || []);
+      if (oRes.ok) setOrders((await oRes.json()).orders || []);
+      if (cRes.ok) {
+        const cats = (await cRes.json()).categories || [];
+        setCategories(cats);
+        if (cats[0]) setPCatId((v) => v || cats[0].id);
+      }
+      if (bRes.ok) setBrands((await bRes.json()).brands || []);
+      if (cpRes.ok) setCoupons((await cpRes.json()).coupons || []);
+      if (bnRes.ok) setBanners((await bnRes.json()).banners || []);
+      if (fsRes.ok) setFlashSales((await fsRes.json()).flashSales || []);
+      if (arRes.ok) setAreas((await arRes.json()).areas || []);
+      if (cuRes.ok) setCustomers((await cuRes.json()).customers || []);
+      if (stRes.ok) setSettings((await stRes.json()).settings || {});
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role === "ADMIN") {
+      loadAll();
+    } else {
+      setLoading(false);
+    }
+  }, [user, loadAll]);
+
+  if (!user || user.role !== "ADMIN") {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+        <h1 className="text-2xl font-black text-gray-900">Admin Access Required</h1>
+        <p className="text-sm text-gray-500">
+          Please sign in with an Admin account (<code>admin@dorkar.com.bd</code> / <code>Admin@1234</code>).
+        </p>
+        <Link href="/auth/login" className="inline-block bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl text-sm">
+          Go to Sign In
+        </Link>
+      </div>
+    );
+  }
+
+  const handleImageUpload = async (file: File, onUrl: (url: string) => void) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (res.ok && data.url) {
+      onUrl(data.url);
+      showToast("Image uploaded!");
+    } else {
+      showToast(data.error || "Upload failed", "error");
+    }
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: pName,
+        nameBn: pNameBn,
+        sku: pSku || undefined,
+        regularPrice: Number(pRegPrice),
+        discountPrice: pDiscPrice ? Number(pDiscPrice) : null,
+        stock: Number(pStock),
+        unit: pUnit,
+        categoryId: pCatId,
+        brandId: pBrandId || null,
+        images: pImageUrl ? [pImageUrl] : undefined,
+        description: pDesc || pName,
+        isNewArrival: true,
+      }),
+    });
+    if (res.ok) {
+      showToast("Product created!");
+      setPName("");
+      setPNameBn("");
+      setPSku("");
+      setPRegPrice("");
+      setPDiscPrice("");
+      setPDesc("");
+      loadAll();
+    } else {
+      showToast("Failed to create product", "error");
+    }
+  };
+
+  const handleBulkCsv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/products/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csvText }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(data.message);
+      setCsvText("");
+      loadAll();
+    } else {
+      showToast(data.error || "Bulk upload failed", "error");
+    }
+  };
+
+  const handleQuickStock = async (id: string, stock: number) => {
+    await fetch("/api/admin/products", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, stock }),
+    });
+    showToast("Stock updated");
+    loadAll();
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, status: string) => {
+    const res = await fetch("/api/admin/orders", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId, status }),
+    });
+    if (res.ok) {
+      showToast(`Order updated to ${status}`);
+      loadAll();
+    }
+  };
+
+  const handleSaveSetting = async (key: string, value: unknown) => {
+    const res = await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    });
+    if (res.ok) showToast(`Saved ${key} settings`);
+  };
+
+  const maxRev = Math.max(1, ...(analytics?.revenueChart.map((r) => r.revenue) || [1]));
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+      {/* Header */}
+      <div className="bg-gray-900 text-white rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span className="text-xs font-bold text-orange-400 uppercase tracking-widest">দরকার • Admin Control Center</span>
+          <h1 className="text-2xl font-black mt-0.5">Store Management &amp; Analytics</h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/admin/reports/export?type=orders"
+            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl"
+          >
+            <Download className="w-4 h-4" /> Export Orders CSV
+          </a>
+          <a
+            href="/api/admin/reports/export?type=products"
+            className="flex items-center gap-1.5 bg-gray-800 hover:bg-gray-700 text-white text-xs font-bold px-4 py-2 rounded-xl border border-gray-700"
+          >
+            <Download className="w-4 h-4" /> Export Products CSV
+          </a>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
+        {[
+          { id: "overview", label: "Overview", icon: BarChart3 },
+          { id: "products", label: "Products & Bulk", icon: ShoppingBag },
+          { id: "orders", label: "Orders", icon: Package },
+          { id: "categories", label: "Categories & Brands", icon: Layers },
+          { id: "marketing", label: "Banners, Flash & Coupons", icon: Zap },
+          { id: "delivery", label: "Delivery Areas", icon: MapPin },
+          { id: "customers", label: "Customers", icon: Users },
+          { id: "settings", label: "Site & SEO Settings", icon: Settings },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as AdminTab)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl transition-colors ${
+              tab === t.id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+            }`}
+          >
+            <t.icon className="w-4 h-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {loading && !analytics ? (
+        <div className="py-12 text-center text-sm text-gray-500">Loading admin data...</div>
+      ) : (
+        <>
+          {/* OVERVIEW */}
+          {tab === "overview" && analytics && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-gray-200 rounded-2xl p-5">
+                  <div className="text-xs font-semibold text-gray-500">Total Sales</div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">{formatBDT(analytics.totalSales)}</div>
+                </div>
+                <div className="bg-white border border-gray-200 rounded-2xl p-5">
+                  <div className="text-xs font-semibold text-gray-500">Total Orders</div>
+                  <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalOrders}</div>
+                </div>
+                <div className="bg-white border border-gray-200 rounded-2xl p-5">
+                  <div className="text-xs font-semibold text-gray-500">Customers</div>
+                  <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalCustomers}</div>
+                </div>
+                <div className="bg-white border border-gray-200 rounded-2xl p-5">
+                  <div className="text-xs font-semibold text-gray-500">Products</div>
+                  <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalProducts}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* 7-Day Revenue Chart */}
+                <div className="lg:col-span-7 bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
+                  <h2 className="font-bold text-gray-900">7-Day Revenue Chart (BDT)</h2>
+                  <div className="h-48 flex items-end gap-3 pt-4">
+                    {analytics.revenueChart.map((bar) => (
+                      <div key={bar.date} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                        <div className="text-[10px] font-bold text-gray-600">{bar.revenue > 0 ? formatBDT(bar.revenue) : ""}</div>
+                        <div
+                          className="w-full bg-emerald-500 rounded-t-lg transition-all"
+                          style={{ height: `${Math.max(6, Math.round((bar.revenue / maxRev) * 100))}%` }}
+                        />
+                        <div className="text-[11px] text-gray-500">{bar.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Low Stock Alerts */}
+                <div className="lg:col-span-5 bg-white border border-gray-200 rounded-2xl p-6 space-y-3">
+                  <h2 className="font-bold text-gray-900 flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-orange-500" /> Low Stock Alerts (≤ 10)
+                  </h2>
+                  {analytics.lowStockProducts.length === 0 ? (
+                    <p className="text-xs text-gray-500">All products are well stocked.</p>
+                  ) : (
+                    <div className="divide-y divide-gray-100 text-xs">
+                      {analytics.lowStockProducts.map((p) => (
+                        <div key={p.id} className="py-2 flex items-center justify-between">
+                          <div>
+                            <div className="font-bold text-gray-900">{p.name}</div>
+                            <div className="text-gray-400">{p.sku}</div>
+                          </div>
+                          <span className="bg-red-100 text-red-700 font-bold px-2.5 py-1 rounded-full">
+                            {p.stock} left
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PRODUCTS & BULK CSV */}
+          {tab === "products" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Add Product */}
+                <form onSubmit={handleCreateProduct} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 text-xs">
+                  <h2 className="font-bold text-base text-gray-900 flex items-center gap-1.5">
+                    <Plus className="w-4 h-4 text-emerald-700" /> Add New Product
+                  </h2>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input required placeholder="Product Name *" value={pName} onChange={(e) => setPName(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input placeholder="Bengali Name" value={pNameBn} onChange={(e) => setPNameBn(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input placeholder="SKU (auto if blank)" value={pSku} onChange={(e) => setPSku(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input placeholder="Unit (e.g. 1 kg)" value={pUnit} onChange={(e) => setPUnit(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input required type="number" placeholder="Regular Price *" value={pRegPrice} onChange={(e) => setPRegPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input type="number" placeholder="Discount Price" value={pDiscPrice} onChange={(e) => setPDiscPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input type="number" placeholder="Stock *" value={pStock} onChange={(e) => setPStock(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <select value={pCatId} onChange={(e) => setPCatId(e.target.value)} className="px-3 py-2 border rounded-xl bg-white">
+                      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <select value={pBrandId} onChange={(e) => setPBrandId(e.target.value)} className="w-full px-3 py-2 border rounded-xl bg-white">
+                    <option value="">Select Brand (optional)</option>
+                    {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                  <div className="flex items-center gap-2">
+                    <input placeholder="Image URL or upload →" value={pImageUrl} onChange={(e) => setPImageUrl(e.target.value)} className="flex-1 px-3 py-2 border rounded-xl" />
+                    <label className="cursor-pointer bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-xl font-semibold flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Upload
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0], setPImageUrl)} />
+                    </label>
+                  </div>
+                  <textarea rows={2} placeholder="Product description" value={pDesc} onChange={(e) => setPDesc(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl">
+                    Create Product
+                  </button>
+                </form>
+
+                {/* Bulk CSV Upload */}
+                <form onSubmit={handleBulkCsv} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 text-xs">
+                  <h2 className="font-bold text-base text-gray-900 flex items-center gap-1.5">
+                    <Upload className="w-4 h-4 text-orange-500" /> Bulk Product Upload (CSV)
+                  </h2>
+                  <p className="text-gray-500">
+                    Headers: <code>name,nameBn,sku,categorySlug,brandSlug,regularPrice,discountPrice,stock,unit,description</code>
+                  </p>
+                  <textarea
+                    required
+                    rows={7}
+                    value={csvText}
+                    onChange={(e) => setCsvText(e.target.value)}
+                    placeholder={`name,sku,categorySlug,regularPrice,discountPrice,stock,unit\nACI Salt 1kg,DRK-SLT-99,atta-flour-sugar,42,38,100,1 kg`}
+                    className="w-full px-3 py-2 border rounded-xl font-mono"
+                  />
+                  <button type="submit" className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-5 py-2.5 rounded-xl">
+                    Import CSV Products
+                  </button>
+                </form>
+              </div>
+
+              {/* Products Table */}
+              <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-gray-50 text-gray-600 uppercase">
+                    <tr>
+                      <th className="px-4 py-3">Product</th>
+                      <th className="px-4 py-3">SKU</th>
+                      <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3">Price</th>
+                      <th className="px-4 py-3">Stock</th>
+                      <th className="px-4 py-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {products.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-4 py-3 font-bold text-gray-900">{p.name}</td>
+                        <td className="px-4 py-3 text-gray-500">{p.sku}</td>
+                        <td className="px-4 py-3">{p.category?.name}</td>
+                        <td className="px-4 py-3 font-semibold">{formatBDT(p.discountPrice ?? p.regularPrice)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              defaultValue={p.stock}
+                              onBlur={(e) => {
+                                const v = Number(e.target.value);
+                                if (v !== p.stock) handleQuickStock(p.id, v);
+                              }}
+                              className="w-16 px-2 py-1 border rounded-lg"
+                            />
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch(`/api/admin/products?id=${p.id}`, { method: "DELETE" });
+                              const d = await res.json();
+                              if (!res.ok) showToast(d.error, "error");
+                              else {
+                                showToast("Deleted");
+                                loadAll();
+                              }
+                            }}
+                            className="text-red-500 hover:text-red-700"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ORDERS */}
+          {tab === "orders" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-gray-50 text-gray-600 uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Order #</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Area</th>
+                    <th className="px-4 py-3">Total</th>
+                    <th className="px-4 py-3">Payment</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {orders.map((o) => (
+                    <tr key={o.id}>
+                      <td className="px-4 py-3 font-bold">{o.orderNumber}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold">{o.customerName}</div>
+                        <div className="text-gray-400">{o.customerPhone}</div>
+                      </td>
+                      <td className="px-4 py-3">{o.area}, {o.district}</td>
+                      <td className="px-4 py-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
+                      <td className="px-4 py-3">{o.paymentMethod} ({o.paymentStatus})</td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={o.status}
+                          onChange={(e) => handleUpdateOrderStatus(o.id, e.target.value)}
+                          className="px-2.5 py-1.5 border border-gray-200 rounded-lg bg-white font-semibold"
+                        >
+                          {ORDER_STATUSES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* CATEGORIES & BRANDS */}
+          {tab === "categories" && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs">
+                <h2 className="font-bold text-base">Categories ({categories.length})</h2>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await fetch("/api/admin/categories", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ name: catName, nameBn: catNameBn }),
+                    });
+                    setCatName("");
+                    setCatNameBn("");
+                    loadAll();
+                  }}
+                  className="flex gap-2"
+                >
+                  <input required placeholder="Category Name" value={catName} onChange={(e) => setCatName(e.target.value)} className="flex-1 px-3 py-2 border rounded-xl" />
+                  <input placeholder="Bengali" value={catNameBn} onChange={(e) => setCatNameBn(e.target.value)} className="flex-1 px-3 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-emerald-600 text-white font-bold px-4 rounded-xl">Add</button>
+                </form>
+                <div className="max-h-80 overflow-y-auto divide-y">
+                  {categories.map((c) => (
+                    <div key={c.id} className="py-2 flex justify-between">
+                      <span>{c.icon} <strong>{c.name}</strong> ({c.nameBn})</span>
+                      <span className="text-gray-400">{c._count?.products || 0} items</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs">
+                <h2 className="font-bold text-base">Brands ({brands.length})</h2>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await fetch("/api/admin/brands", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ name: brandName }),
+                    });
+                    setBrandName("");
+                    loadAll();
+                  }}
+                  className="flex gap-2"
+                >
+                  <input required placeholder="Brand Name" value={brandName} onChange={(e) => setBrandName(e.target.value)} className="flex-1 px-3 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-emerald-600 text-white font-bold px-4 rounded-xl">Add</button>
+                </form>
+                <div className="max-h-80 overflow-y-auto divide-y">
+                  {brands.map((b) => (
+                    <div key={b.id} className="py-2 flex justify-between">
+                      <strong>{b.name}</strong>
+                      <span className="text-gray-400">{b._count?.products || 0} items</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MARKETING: BANNERS, FLASH SALES, COUPONS */}
+          {tab === "marketing" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+              {/* Coupons */}
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
+                <h2 className="font-bold text-base flex items-center gap-1.5"><Tag className="w-4 h-4 text-emerald-700" /> Coupons</h2>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await fetch("/api/admin/coupons", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ code: couponCode, discountType: "PERCENTAGE", discountValue: Number(couponVal), minOrderAmount: Number(couponMin) }),
+                    });
+                    setCouponCode("");
+                    loadAll();
+                  }}
+                  className="grid grid-cols-4 gap-2"
+                >
+                  <input required placeholder="CODE" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} className="px-2.5 py-2 border rounded-xl uppercase" />
+                  <input required type="number" placeholder="% Off" value={couponVal} onChange={(e) => setCouponVal(e.target.value)} className="px-2.5 py-2 border rounded-xl" />
+                  <input required type="number" placeholder="Min ৳" value={couponMin} onChange={(e) => setCouponMin(e.target.value)} className="px-2.5 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-emerald-600 text-white font-bold rounded-xl">Add</button>
+                </form>
+                <div className="divide-y">
+                  {coupons.map((c) => (
+                    <div key={c.id} className="py-2 flex justify-between items-center">
+                      <div><strong>{c.code}</strong> — {c.discountValue}{c.discountType === "PERCENTAGE" ? "%" : "৳"} off (Min ৳{c.minOrderAmount})</div>
+                      <button type="button" onClick={async () => { await fetch(`/api/admin/coupons?id=${c.id}`, { method: "DELETE" }); loadAll(); }} className="text-red-500">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Banners & Flash Sales */}
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
+                <h2 className="font-bold text-base flex items-center gap-1.5"><ImageIcon className="w-4 h-4 text-orange-500" /> Homepage Banners</h2>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await fetch("/api/admin/banners", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ title: bannerTitle, subtitle: bannerSub, imageUrl: bannerImg, placement: "HERO" }),
+                    });
+                    setBannerTitle("");
+                    setBannerSub("");
+                    loadAll();
+                  }}
+                  className="space-y-2"
+                >
+                  <input required placeholder="Banner Title" value={bannerTitle} onChange={(e) => setBannerTitle(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
+                  <input placeholder="Subtitle" value={bannerSub} onChange={(e) => setBannerSub(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-orange-500 text-white font-bold px-4 py-2 rounded-xl">Add Hero Banner</button>
+                </form>
+                <div className="divide-y">
+                  {banners.map((b) => (
+                    <div key={b.id} className="py-2 flex justify-between items-center">
+                      <div><strong>{b.title}</strong> ({b.placement})</div>
+                      <button type="button" onClick={async () => { await fetch(`/api/admin/banners?id=${b.id}`, { method: "DELETE" }); loadAll(); }} className="text-red-500">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t pt-3">
+                  <div className="font-bold mb-1">Active Flash Sales ({flashSales.length})</div>
+                  {flashSales.map((f) => (
+                    <div key={f.id} className="text-gray-600">{f.title} — Ends {new Date(f.endsAt).toLocaleString()}</div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* DELIVERY AREAS */}
+          {tab === "delivery" && (
+            <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs">
+              <h2 className="font-bold text-base">Bangladesh Delivery Areas &amp; Charges</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await fetch("/api/admin/delivery-areas", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      district: areaDist,
+                      city: areaDist,
+                      area: areaName,
+                      deliveryCharge: Number(areaFee),
+                      freeDeliveryMin: Number(areaFreeMin),
+                      minOrderAmount: 200,
+                    }),
+                  });
+                  setAreaName("");
+                  loadAll();
+                }}
+                className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+              >
+                <input required placeholder="District" value={areaDist} onChange={(e) => setAreaDist(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required placeholder="Area Name" value={areaName} onChange={(e) => setAreaName(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required type="number" placeholder="Fee (৳)" value={areaFee} onChange={(e) => setAreaFee(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required type="number" placeholder="Free Min (৳)" value={areaFreeMin} onChange={(e) => setAreaFreeMin(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <button type="submit" className="bg-emerald-600 text-white font-bold rounded-xl">Save Area</button>
+              </form>
+              <div className="divide-y">
+                {areas.map((a) => (
+                  <div key={a.id} className="py-2 flex justify-between items-center">
+                    <span><strong>{a.area}</strong>, {a.district} — Fee: ৳{a.deliveryCharge} | Free ≥ ৳{a.freeDeliveryMin}</span>
+                    <button type="button" onClick={async () => { await fetch(`/api/admin/delivery-areas?id=${a.id}`, { method: "DELETE" }); loadAll(); }} className="text-red-500">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* CUSTOMERS */}
+          {tab === "customers" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-gray-50 text-gray-600 uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Email</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Orders</th>
+                    <th className="px-4 py-3">Verified</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {customers.map((c) => (
+                    <tr key={c.id}>
+                      <td className="px-4 py-3 font-bold">{c.name}</td>
+                      <td className="px-4 py-3">{c.email}</td>
+                      <td className="px-4 py-3">{c.phone || "—"}</td>
+                      <td className="px-4 py-3 font-bold">{c._count?.orders || 0}</td>
+                      <td className="px-4 py-3">{c.isVerified ? "Yes" : "No"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* SETTINGS */}
+          {tab === "settings" && (
+            <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-5 text-xs max-w-2xl">
+              <h2 className="font-bold text-base">Website, SEO &amp; Payment Settings</h2>
+              <div className="space-y-2">
+                <label className="font-bold text-gray-700">SEO Title</label>
+                <input
+                  defaultValue={settings.seo?.title || ""}
+                  onBlur={(e) => handleSaveSetting("seo", { ...(settings.seo || {}), title: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-xl"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="font-bold text-gray-700">Top Announcement Text</label>
+                <input
+                  defaultValue={settings.announcement?.text || ""}
+                  onBlur={(e) => handleSaveSetting("announcement", { ...(settings.announcement || {}), text: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-xl"
+                />
+              </div>
+              <div className="bg-gray-50 p-4 rounded-xl space-y-1">
+                <div className="font-bold text-gray-900">Configured Payment Gateways</div>
+                <p className="text-gray-600">
+                  Cash on Delivery is active. Online gateways (bKash, Nagad, Rocket, SSLCommerz Cards) activate automatically when their merchant credentials are set in <code>.env</code>.
+                </p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

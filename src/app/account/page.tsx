@@ -1,0 +1,347 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Heart, MapPin, Package, Star, Trash2, User } from "lucide-react";
+import { useStore } from "@/components/StoreProvider";
+import { ProductCard, ProductCardData } from "@/components/ProductCard";
+import { formatBDT } from "@/lib/format";
+
+interface OrderItemSummary {
+  id: string;
+  orderNumber: string;
+  totalAmount: number;
+  status: string;
+  paymentMethod: string;
+  createdAt: string;
+  items: { id: string; productName: string; quantity: number }[];
+}
+
+interface AddressRecord {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  district: string;
+  city: string;
+  area: string;
+  streetAddress: string;
+  isDefault: boolean;
+}
+
+interface ReviewRecord {
+  id: string;
+  rating: number;
+  title: string | null;
+  comment: string;
+  createdAt: string;
+  product: { name: string; slug: string };
+}
+
+function AccountInner() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get("tab") || "orders";
+  const { user, refreshUser, deliveryAreas, showToast } = useStore();
+
+  const [tab, setTab] = useState(initialTab);
+  const [orders, setOrders] = useState<OrderItemSummary[]>([]);
+  const [addresses, setAddresses] = useState<AddressRecord[]>([]);
+  const [wishlist, setWishlist] = useState<ProductCardData[]>([]);
+  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+
+  // Profile form
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  // New Address form
+  const [addrLabel, setAddrLabel] = useState("Home");
+  const [addrStreet, setAddrStreet] = useState("");
+  const [addrAreaId, setAddrAreaId] = useState("");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (!user) return;
+    setName(user.name);
+    setPhone(user.phone || "");
+
+    fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
+    fetch("/api/account/addresses").then((r) => r.json()).then((d) => setAddresses(d.addresses || [])).catch(() => {});
+    fetch("/api/wishlist")
+      .then((r) => r.json())
+      .then((d) => setWishlist((d.items || []).map((w: { product: ProductCardData }) => w.product)))
+      .catch(() => {});
+    fetch("/api/account/profile").then((r) => r.json()).then((d) => setReviews(d.reviews || [])).catch(() => {});
+  }, [user]);
+
+  if (!user) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+        <h1 className="text-2xl font-black text-gray-900">Sign In Required</h1>
+        <p className="text-sm text-gray-500">Please sign in to view your orders, saved addresses, and wishlist.</p>
+        <Link href="/auth/login" className="inline-block bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl text-sm">
+          Sign In / Register
+        </Link>
+      </div>
+    );
+  }
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        phone,
+        currentPassword: currentPassword || undefined,
+        newPassword: newPassword || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Update failed", "error");
+    } else {
+      await refreshUser();
+      setCurrentPassword("");
+      setNewPassword("");
+      showToast("Profile updated!");
+    }
+  };
+
+  const handleAddAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const area = deliveryAreas.find((a) => a.id === addrAreaId) || deliveryAreas[0];
+    const res = await fetch("/api/account/addresses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        label: addrLabel,
+        recipientName: user.name,
+        phone: user.phone || "01700000000",
+        district: area.district,
+        city: area.city,
+        area: area.area,
+        streetAddress: addrStreet,
+        isDefault: addresses.length === 0,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setAddresses((prev) => [data.address, ...prev]);
+      setAddrStreet("");
+      showToast("Address saved!");
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    await fetch(`/api/account/addresses?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    setAddresses((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
+      <div className="bg-emerald-800 text-white rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black">{user.name}</h1>
+          <p className="text-xs text-emerald-100">{user.email} • {user.isVerified ? "Verified Account" : "Unverified"}</p>
+        </div>
+        {user.role === "ADMIN" && (
+          <Link href="/admin" className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-4 py-2 rounded-xl text-xs">
+            Open Admin Dashboard →
+          </Link>
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
+        {[
+          { id: "orders", label: "Order History", icon: Package },
+          { id: "wishlist", label: "Wishlist", icon: Heart },
+          { id: "addresses", label: "Saved Addresses", icon: MapPin },
+          { id: "reviews", label: "My Reviews", icon: Star },
+          { id: "profile", label: "Profile & Password", icon: User },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl transition-colors ${
+              tab === t.id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+            }`}
+          >
+            <t.icon className="w-4 h-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "orders" && (
+        <div className="space-y-4">
+          {orders.length === 0 ? (
+            <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">
+              You have not placed any orders yet.
+            </div>
+          ) : (
+            orders.map((o) => (
+              <div key={o.id} className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="font-bold text-gray-900">{o.orderNumber}</div>
+                  <div className="text-xs text-gray-500">
+                    {new Date(o.createdAt).toLocaleDateString()} • {o.items.length} items • {o.paymentMethod}
+                  </div>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1 rounded-full">
+                    {o.status.replace(/_/g, " ")}
+                  </span>
+                  <span className="font-extrabold text-gray-900">{formatBDT(o.totalAmount)}</span>
+                  <Link
+                    href={`/track-order?orderNumber=${encodeURIComponent(o.orderNumber)}`}
+                    className="text-xs font-bold text-orange-600 hover:underline"
+                  >
+                    Track →
+                  </Link>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "wishlist" && (
+        <div>
+          {wishlist.length === 0 ? (
+            <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">
+              Your wishlist is empty.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {wishlist.map((p) => (
+                <ProductCard key={p.id} product={p} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "addresses" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3">
+            {addresses.map((a) => (
+              <div key={a.id} className="bg-white border border-gray-200 rounded-2xl p-4 flex justify-between items-start">
+                <div className="text-sm space-y-0.5">
+                  <div className="font-bold text-gray-900">{a.label} {a.isDefault && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full ml-1">Default</span>}</div>
+                  <div className="text-gray-600">{a.streetAddress}</div>
+                  <div className="text-xs text-gray-500">{a.area}, {a.district}</div>
+                </div>
+                <button type="button" onClick={() => handleDeleteAddress(a.id)} className="text-gray-400 hover:text-red-500">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddAddress} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 text-sm h-fit">
+            <h3 className="font-bold text-gray-900">Add New Address</h3>
+            <input
+              type="text"
+              required
+              value={addrLabel}
+              onChange={(e) => setAddrLabel(e.target.value)}
+              placeholder="Label (Home, Office)"
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <select
+              value={addrAreaId}
+              onChange={(e) => setAddrAreaId(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white"
+            >
+              {deliveryAreas.map((a) => (
+                <option key={a.id} value={a.id}>{a.area}, {a.district}</option>
+              ))}
+            </select>
+            <textarea
+              required
+              rows={2}
+              value={addrStreet}
+              onChange={(e) => setAddrStreet(e.target.value)}
+              placeholder="House, Road, Flat details"
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <button type="submit" className="bg-emerald-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs">
+              Save Address
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "reviews" && (
+        <div className="space-y-3">
+          {reviews.length === 0 ? (
+            <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">
+              You haven&apos;t reviewed any products yet.
+            </div>
+          ) : (
+            reviews.map((r) => (
+              <div key={r.id} className="bg-white border border-gray-200 rounded-2xl p-4 space-y-1">
+                <Link href={`/products/${r.product.slug}`} className="font-bold text-sm text-emerald-700 hover:underline">
+                  {r.product.name}
+                </Link>
+                <div className="text-xs text-amber-500 font-bold">{"★".repeat(r.rating)}</div>
+                <p className="text-sm text-gray-700">{r.comment}</p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "profile" && (
+        <form onSubmit={handleSaveProfile} className="bg-white border border-gray-200 rounded-2xl p-6 max-w-lg space-y-4 text-sm">
+          <h3 className="font-bold text-lg text-gray-900">Profile &amp; Password</h3>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Phone</label>
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl" />
+          </div>
+          <div className="border-t pt-4 space-y-3">
+            <div className="text-xs font-bold text-gray-500 uppercase">Change Password (Optional)</div>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Current Password"
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="New Password"
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+          </div>
+          <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-2.5 rounded-xl text-sm">
+            Save Changes
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense fallback={<div className="max-w-7xl mx-auto px-4 py-10">Loading account...</div>}>
+      <AccountInner />
+    </Suspense>
+  );
+}
