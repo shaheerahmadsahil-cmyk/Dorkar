@@ -21,6 +21,7 @@ enum Role {
 enum StoreStatus {
   PENDING
   APPROVED
+  REJECTED
   SUSPENDED
 }
 
@@ -158,6 +159,9 @@ model Store {
   policies         String?
   socialLinks      Json           @default("{}")
   status           StoreStatus    @default(PENDING)
+  rejectionReason  String?
+  reviewedBy       String?
+  reviewedAt       DateTime?
   isVerified       Boolean        @default(false)
   isFeatured       Boolean        @default(false)
   codEnabled       Boolean        @default(true)
@@ -177,8 +181,23 @@ model Store {
   conversations Conversation[]
   transactions  SellerTransaction[]
   withdrawals   WithdrawalRequest[]
-  disputes      Dispute[]
-  coupons       Coupon[]
+  disputes        Dispute[]
+  coupons         Coupon[]
+  approvalHistory StoreApprovalHistory[]
+}
+
+model StoreApprovalHistory {
+  id         String      @id @default(cuid())
+  storeId    String
+  status     StoreStatus
+  reason     String?
+  adminId    String
+  adminEmail String?
+  createdAt  DateTime    @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
 }
 
 model StoreReview {

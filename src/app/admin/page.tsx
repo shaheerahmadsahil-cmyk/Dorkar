@@ -97,6 +97,11 @@ export default function AdminDashboardPage() {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [returnsList, setReturnsList] = useState<any[]>([]);
   const [sellersList, setSellersList] = useState<any[]>([]);
+  const [sellerFilter, setSellerFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED">("ALL");
+  const [selectedSeller, setSelectedSeller] = useState<any | null>(null);
+  const [reasonModal, setReasonModal] = useState<{ store: any; action: "REJECTED" | "SUSPENDED" } | null>(null);
+  const [actionReason, setActionReason] = useState("");
+  const [sellerActionLoading, setSellerActionLoading] = useState(false);
   const [withdrawalsList, setWithdrawalsList] = useState<any[]>([]);
   const [disputesList, setDisputesList] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -342,6 +347,48 @@ export default function AdminDashboardPage() {
     if (res.ok) showToast(`Saved ${key} settings`);
   };
 
+  const handleSellerStatusAction = async (
+    storeId: string,
+    status: "APPROVED" | "REJECTED" | "SUSPENDED" | "PENDING",
+    reason?: string
+  ) => {
+    setSellerActionLoading(true);
+    try {
+      const res = await fetch("/api/admin/sellers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeId,
+          status,
+          ...(status === "APPROVED" ? { isVerified: true } : {}),
+          ...(reason ? { reason } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Failed to update seller status", "error");
+        return;
+      }
+      showToast(
+        status === "APPROVED"
+          ? "Seller approved!"
+          : status === "REJECTED"
+          ? "Seller rejected."
+          : status === "SUSPENDED"
+          ? "Seller suspended."
+          : `Seller updated to ${status}`
+      );
+      setReasonModal(null);
+      setActionReason("");
+      if (selectedSeller?.id === storeId && data.store) {
+        setSelectedSeller(data.store);
+      }
+      await loadAll();
+    } finally {
+      setSellerActionLoading(false);
+    }
+  };
+
   const maxRev = Math.max(1, ...(analytics?.revenueChart.map((r) => r.revenue) || [1]));
 
   return (
@@ -372,7 +419,7 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
         {[
           { id: "overview", label: "Dashboard", icon: BarChart3 },
-          { id: "sellers", label: "Sellers & Stores", icon: Store },
+          { id: "sellers", label: `Seller Management${sellersList.filter((s) => s.status === "PENDING").length > 0 ? ` (${sellersList.filter((s) => s.status === "PENDING").length})` : ""}`, icon: Store },
           { id: "products", label: "Products", icon: ShoppingBag },
           { id: "purchases", label: "Purchases", icon: ClipboardList },
           { id: "orders", label: "Orders", icon: Package },
@@ -482,119 +529,355 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* SELLERS & STORES */}
+          {/* SELLER MANAGEMENT */}
           {tab === "sellers" && (
-            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
-              <table className="w-full text-left">
-                <thead className="bg-gray-50 uppercase text-gray-600">
-                  <tr>
-                    <th className="p-3">Store</th>
-                    <th className="p-3">Owner</th>
-                    <th className="p-3">Products / Orders</th>
-                    <th className="p-3">Commission</th>
-                    <th className="p-3">Verified</th>
-                    <th className="p-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {sellersList.map((st) => (
-                    <tr key={st.id}>
-                      <td className="p-3">
-                        <Link href={`/store/${st.slug}`} className="font-bold text-emerald-700 hover:underline">{st.name}</Link>
-                        <div className="text-gray-400">{st.businessCategory}</div>
-                      </td>
-                      <td className="p-3">{st.owner?.name} ({st.owner?.email})</td>
-                      <td className="p-3">{st._count?.products || 0} / {st._count?.orders || 0}</td>
-                      <td className="p-3">
-                        <input
-                          type="number"
-                          defaultValue={st.commissionValue}
-                          onBlur={async (e) => {
-                            const val = Number(e.target.value);
-                            if (val !== st.commissionValue) {
-                              await fetch("/api/admin/sellers", {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ storeId: st.id, commissionType: val > 0 ? "PERCENTAGE" : "NONE", commissionValue: val }),
-                              });
-                              showToast("Commission updated");
-                              loadAll();
-                            }
-                          }}
-                          className="w-16 px-2 py-1 border rounded-lg"
-                        />%
-                      </td>
-                      <td className="p-3">
+            <div className="space-y-4">
+              {/* Sub-tabs */}
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "ALL", label: "All Sellers" },
+                    { id: "PENDING", label: "Pending Approval" },
+                    { id: "APPROVED", label: "Approved Sellers" },
+                    { id: "REJECTED", label: "Rejected Sellers" },
+                    { id: "SUSPENDED", label: "Suspended Sellers" },
+                  ] as const
+                ).map((sub) => {
+                  const count =
+                    sub.id === "ALL"
+                      ? sellersList.length
+                      : sellersList.filter((s) => s.status === sub.id).length;
+                  const active = sellerFilter === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setSellerFilter(sub.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                        active
+                          ? "bg-gray-900 text-white border-gray-900"
+                          : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                      }`}
+                    >
+                      {sub.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+                <table className="w-full text-left">
+                  <thead className="bg-gray-50 uppercase text-gray-600">
+                    <tr>
+                      <th className="p-3">Store &amp; URL</th>
+                      <th className="p-3">Seller Info</th>
+                      <th className="p-3">Registered</th>
+                      <th className="p-3">Products / Orders</th>
+                      <th className="p-3">Commission</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {sellersList
+                      .filter((st) => sellerFilter === "ALL" || st.status === sellerFilter)
+                      .map((st) => (
+                        <tr key={st.id} className="hover:bg-gray-50/60">
+                          <td className="p-3">
+                            <div className="font-bold text-gray-900">{st.name}</div>
+                            <Link
+                              href={`/store/${st.slug}`}
+                              target="_blank"
+                              className="text-emerald-700 hover:underline font-medium"
+                            >
+                              /store/{st.slug}
+                            </Link>
+                            <div className="text-gray-400 text-[11px]">{st.businessCategory}</div>
+                          </td>
+                          <td className="p-3">
+                            <div className="font-semibold text-gray-900">{st.owner?.name || "—"}</div>
+                            <div className="text-gray-600">{st.owner?.email || st.email}</div>
+                            <div className="text-gray-500">{st.owner?.phone || st.phone}</div>
+                          </td>
+                          <td className="p-3 whitespace-nowrap text-gray-600">
+                            {st.createdAt ? new Date(st.createdAt).toLocaleDateString() : "—"}
+                          </td>
+                          <td className="p-3">
+                            {st._count?.products || 0} / {st._count?.orders || 0}
+                          </td>
+                          <td className="p-3">
+                            <input
+                              type="number"
+                              defaultValue={st.commissionValue}
+                              onBlur={async (e) => {
+                                const val = Number(e.target.value);
+                                if (val !== st.commissionValue) {
+                                  await fetch("/api/admin/sellers", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      storeId: st.id,
+                                      commissionType: val > 0 ? "PERCENTAGE" : "NONE",
+                                      commissionValue: val,
+                                    }),
+                                  });
+                                  showToast("Commission updated");
+                                  loadAll();
+                                }
+                              }}
+                              className="w-16 px-2 py-1 border rounded-lg"
+                            />
+                            %
+                          </td>
+                          <td className="p-3">
+                            <span
+                              className={`inline-block px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                                st.status === "APPROVED"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : st.status === "PENDING"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {st.status}
+                            </span>
+                            {st.rejectionReason && (st.status === "REJECTED" || st.status === "SUSPENDED") && (
+                              <div className="text-[11px] text-red-700 mt-1 max-w-[180px] truncate" title={st.rejectionReason}>
+                                {st.rejectionReason}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSeller(st)}
+                                className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 font-bold text-gray-700"
+                              >
+                                View Details
+                              </button>
+                              {st.status === "PENDING" && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={sellerActionLoading}
+                                    onClick={() => handleSellerStatusAction(st.id, "APPROVED")}
+                                    className="bg-[#16A34A] hover:bg-[#166534] text-white px-2.5 py-1 rounded-lg font-bold"
+                                  >
+                                    Approve Seller
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={sellerActionLoading}
+                                    onClick={() => {
+                                      setActionReason("");
+                                      setReasonModal({ store: st, action: "REJECTED" });
+                                    }}
+                                    className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg font-bold"
+                                  >
+                                    Reject Seller
+                                  </button>
+                                </>
+                              )}
+                              {st.status === "APPROVED" && (
+                                <button
+                                  type="button"
+                                  disabled={sellerActionLoading}
+                                  onClick={() => {
+                                    setActionReason("");
+                                    setReasonModal({ store: st, action: "SUSPENDED" });
+                                  }}
+                                  className="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded-lg font-bold"
+                                >
+                                  Suspend Seller
+                                </button>
+                              )}
+                              {(st.status === "REJECTED" || st.status === "SUSPENDED") && (
+                                <button
+                                  type="button"
+                                  disabled={sellerActionLoading}
+                                  onClick={() => handleSellerStatusAction(st.id, "APPROVED")}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-bold"
+                                >
+                                  Reactivate Seller
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    {sellersList.filter((st) => sellerFilter === "ALL" || st.status === sellerFilter).length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-gray-500">
+                          No sellers found in this category.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* View Details Modal */}
+              {selectedSeller && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                  <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs shadow-2xl">
+                    <div className="flex items-start justify-between gap-4 border-b pb-3">
+                      <div>
+                        <h3 className="text-lg font-black text-gray-900">{selectedSeller.name}</h3>
+                        <Link
+                          href={`/store/${selectedSeller.slug}`}
+                          target="_blank"
+                          className="text-emerald-700 hover:underline font-semibold"
+                        >
+                          /store/{selectedSeller.slug}
+                        </Link>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSeller(null)}
+                        className="px-3 py-1 rounded-lg border border-gray-200 hover:bg-gray-100 font-bold"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 p-4 rounded-xl">
+                      <div><span className="font-bold text-gray-500">Seller Name:</span> {selectedSeller.owner?.name}</div>
+                      <div><span className="font-bold text-gray-500">Email:</span> {selectedSeller.owner?.email || selectedSeller.email}</div>
+                      <div><span className="font-bold text-gray-500">Phone:</span> {selectedSeller.owner?.phone || selectedSeller.phone}</div>
+                      <div><span className="font-bold text-gray-500">Category:</span> {selectedSeller.businessCategory}</div>
+                      <div><span className="font-bold text-gray-500">Registered:</span> {selectedSeller.createdAt ? new Date(selectedSeller.createdAt).toLocaleString() : "—"}</div>
+                      <div><span className="font-bold text-gray-500">Status:</span> <span className="font-bold">{selectedSeller.status}</span></div>
+                      <div className="sm:col-span-2"><span className="font-bold text-gray-500">Address:</span> {selectedSeller.address}, {selectedSeller.area}, {selectedSeller.city}</div>
+                      {selectedSeller.description && (
+                        <div className="sm:col-span-2"><span className="font-bold text-gray-500">Description:</span> {selectedSeller.description}</div>
+                      )}
+                      {selectedSeller.rejectionReason && (
+                        <div className="sm:col-span-2 text-red-700">
+                          <span className="font-bold">Reason:</span> {selectedSeller.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {selectedSeller.status !== "APPROVED" && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            const res = await fetch("/api/admin/sellers", {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ storeId: st.id, isVerified: !st.isVerified }),
-                            });
-                            if (!res.ok) {
-                              const d = await res.json().catch(() => ({}));
-                              showToast(d.error || "Failed to update verification", "error");
-                            } else {
-                              showToast(st.isVerified ? "Verification removed" : "Store verified & approved!");
-                              loadAll();
-                            }
-                          }}
-                          className={`px-2 py-1 rounded-lg font-bold ${st.isVerified ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"}`}
+                          disabled={sellerActionLoading}
+                          onClick={() => handleSellerStatusAction(selectedSeller.id, "APPROVED")}
+                          className="bg-[#16A34A] hover:bg-[#166534] text-white px-3.5 py-2 rounded-xl font-bold"
                         >
-                          {st.isVerified ? "Verified" : "Verify"}
+                          {selectedSeller.status === "PENDING" ? "Approve Seller" : "Reactivate Seller"}
                         </button>
-                      </td>
-                      <td className="p-3 flex items-center gap-2">
-                        {st.status !== "APPROVED" && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await fetch("/api/admin/sellers", {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ storeId: st.id, status: "APPROVED", isVerified: true }),
-                              });
-                              if (!res.ok) {
-                                const d = await res.json().catch(() => ({}));
-                                showToast(d.error || "Approval failed", "error");
-                              } else {
-                                showToast(`${st.name} approved!`);
-                                loadAll();
-                              }
-                            }}
-                            className="bg-[#16A34A] hover:bg-[#166534] text-white px-2.5 py-1 rounded-lg font-bold"
-                          >
-                            Approve
-                          </button>
-                        )}
-                        <select
-                          value={st.status}
-                          onChange={async (e) => {
-                            const nextStatus = e.target.value;
-                            const res = await fetch("/api/admin/sellers", {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ storeId: st.id, status: nextStatus }),
-                            });
-                            if (!res.ok) {
-                              const d = await res.json().catch(() => ({}));
-                              showToast(d.error || "Status update failed", "error");
-                            } else {
-                              showToast(`Store ${nextStatus}`);
-                              loadAll();
-                            }
+                      )}
+                      {selectedSeller.status === "PENDING" && (
+                        <button
+                          type="button"
+                          disabled={sellerActionLoading}
+                          onClick={() => {
+                            setActionReason("");
+                            setReasonModal({ store: selectedSeller, action: "REJECTED" });
                           }}
-                          className="px-2 py-1 border rounded-lg bg-white font-semibold"
+                          className="bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-xl font-bold"
                         >
-                          {["PENDING", "APPROVED", "SUSPENDED"].map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          Reject Seller
+                        </button>
+                      )}
+                      {selectedSeller.status === "APPROVED" && (
+                        <button
+                          type="button"
+                          disabled={sellerActionLoading}
+                          onClick={() => {
+                            setActionReason("");
+                            setReasonModal({ store: selectedSeller, action: "SUSPENDED" });
+                          }}
+                          className="bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-xl font-bold"
+                        >
+                          Suspend Seller
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border-t pt-3 space-y-2">
+                      <h4 className="font-black text-gray-800 uppercase text-[11px]">Approval History</h4>
+                      {selectedSeller.approvalHistory && selectedSeller.approvalHistory.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {selectedSeller.approvalHistory.map((h: any) => (
+                            <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 px-3 py-2 rounded-lg">
+                              <div>
+                                <span className="font-bold">{h.status}</span>
+                                {h.reason && <span className="text-gray-600"> — {h.reason}</span>}
+                              </div>
+                              <div className="text-gray-400">
+                                {h.adminEmail || "Admin"} • {new Date(h.createdAt).toLocaleString()}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-gray-400">No approval history recorded yet.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Reject / Suspend Reason Modal */}
+              {reasonModal && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!actionReason.trim()) {
+                        showToast("Please enter a reason", "error");
+                        return;
+                      }
+                      handleSellerStatusAction(reasonModal.store.id, reasonModal.action, actionReason.trim());
+                    }}
+                    className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl"
+                  >
+                    <h3 className="text-base font-black text-gray-900">
+                      {reasonModal.action === "REJECTED" ? "Reject Seller" : "Suspend Seller"}: {reasonModal.store.name}
+                    </h3>
+                    <p className="text-gray-600">
+                      Please provide a clear reason. This will be recorded in the approval history and sent to the seller.
+                    </p>
+                    <textarea
+                      required
+                      rows={3}
+                      value={actionReason}
+                      onChange={(e) => setActionReason(e.target.value)}
+                      placeholder="Enter reason for rejection or suspension..."
+                      className="w-full border border-gray-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReasonModal(null);
+                          setActionReason("");
+                        }}
+                        className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={sellerActionLoading}
+                        className={`px-4 py-2 rounded-xl font-bold text-white ${
+                          reasonModal.action === "REJECTED" ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700"
+                        }`}
+                      >
+                        {sellerActionLoading
+                          ? "Saving..."
+                          : reasonModal.action === "REJECTED"
+                          ? "Confirm Reject"
+                          : "Confirm Suspend"}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
           )}
 

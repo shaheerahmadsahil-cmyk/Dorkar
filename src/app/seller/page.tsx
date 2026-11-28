@@ -197,17 +197,36 @@ function SellerDashboardInner() {
         </div>
       )}
 
-      {store?.status !== "APPROVED" && store && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs font-semibold flex flex-wrap items-center justify-between gap-3">
-          <span>
-            {store.status === "SUSPENDED"
-              ? "Your store is currently suspended. Contact DORKAR support for assistance."
-              : "Your store is pending admin approval. Once approved, you can publish products and receive customer orders!"}
-          </span>
+      {store && store.status !== "APPROVED" && (
+        <div
+          className={`rounded-xl p-4 text-xs font-semibold flex flex-wrap items-center justify-between gap-3 border ${
+            store.status === "REJECTED" || store.status === "SUSPENDED"
+              ? "bg-red-50 border-red-200 text-red-900"
+              : "bg-amber-50 border-amber-200 text-amber-900"
+          }`}
+        >
+          <div className="space-y-1">
+            <div>
+              {store.status === "REJECTED"
+                ? "Your seller application was rejected by the admin. You cannot publish products."
+                : store.status === "SUSPENDED"
+                ? "Your store is currently suspended. You cannot publish products."
+                : "Your store is pending admin approval. Once approved, you can publish products and receive customer orders!"}
+            </div>
+            {(store.status === "REJECTED" || store.status === "SUSPENDED") && store.rejectionReason && (
+              <div className="text-[11px] font-normal text-red-800">
+                <span className="font-bold">Reason:</span> {store.rejectionReason}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => loadAll()}
-            className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-bold shrink-0"
+            className={`text-white px-3 py-1.5 rounded-lg font-bold shrink-0 ${
+              store.status === "REJECTED" || store.status === "SUSPENDED"
+                ? "bg-red-600 hover:bg-red-700"
+                : "bg-amber-600 hover:bg-amber-700"
+            }`}
           >
             Refresh Status
           </button>
