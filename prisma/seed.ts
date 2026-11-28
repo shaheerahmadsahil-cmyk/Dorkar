@@ -36,9 +36,7 @@ function createProductSvg(title: string, category: string, color1: string, color
 </svg>`;
 }
 
-function createBannerSvg(title: string, subtitle: string, bgStart: string, bgEnd: string, accent: string): string {
-  const safeTitle = title.replace(/&/g, "&amp;");
-  const safeSub = subtitle.replace(/&/g, "&amp;");
+function createBannerSvg(_title: string, _subtitle: string, bgStart: string, bgEnd: string, accent: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460" viewBox="0 0 1280 460">
   <defs>
     <linearGradient id="heroBg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -47,12 +45,10 @@ function createBannerSvg(title: string, subtitle: string, bgStart: string, bgEnd
     </linearGradient>
   </defs>
   <rect width="1280" height="460" rx="24" fill="url(#heroBg)"/>
-  <circle cx="1080" cy="90" r="190" fill="${accent}" opacity="0.16"/>
-  <circle cx="1160" cy="360" r="140" fill="#ffffff" opacity="0.08"/>
-  <circle cx="940" cy="310" r="95" fill="${accent}" opacity="0.2"/>
-  <text x="80" y="130" font-size="18" font-weight="700" fill="${accent}" font-family="system-ui, sans-serif" letter-spacing="2">DORKAR • দরকার SUPERSTORE</text>
-  <text x="80" y="210" font-size="52" font-weight="800" fill="#ffffff" font-family="system-ui, sans-serif">${safeTitle}</text>
-  <text x="80" y="268" font-size="24" font-weight="500" fill="#e5e7eb" font-family="system-ui, sans-serif">${safeSub}</text>
+  <circle cx="1080" cy="90" r="190" fill="${accent}" opacity="0.18"/>
+  <circle cx="1160" cy="360" r="140" fill="#ffffff" opacity="0.09"/>
+  <circle cx="940" cy="310" r="95" fill="${accent}" opacity="0.22"/>
+  <circle cx="820" cy="110" r="48" fill="#ffffff" opacity="0.06"/>
 </svg>`;
 }
 
