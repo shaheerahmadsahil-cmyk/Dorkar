@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import crypto from "crypto";
 import { OrderStatus, PaymentMethod, PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCartSessionId, getCurrentUser } from "@/lib/auth";
 import { initiateOnlinePayment } from "@/lib/payments";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { dispatchNotification } from "@/lib/notifications";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(2),
@@ -29,6 +32,7 @@ export async function GET(req: NextRequest) {
         where: { orderNumber },
         include: {
           items: true,
+          store: { select: { name: true, slug: true } },
           statusHistory: { orderBy: { createdAt: "asc" } },
           courierShipments: { orderBy: { createdAt: "desc" } },
           paymentTransactions: { orderBy: { createdAt: "desc" } },
@@ -48,6 +52,7 @@ export async function GET(req: NextRequest) {
       where: { userId: user.id },
       include: {
         items: true,
+        store: { select: { name: true, slug: true } },
         statusHistory: { orderBy: { createdAt: "asc" } },
         courierShipments: { orderBy: { createdAt: "desc" } },
       },
@@ -61,6 +66,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = req.headers.get("x-forwarded-for") || "local";
+    if (!checkRateLimit(`checkout:${ip}`, 15, 60_000)) {
+      return NextResponse.json({ error: "Too many checkout attempts. Please wait a minute." }, { status: 429 });
+    }
+
     const body = await req.json();
     const parsed = checkoutSchema.safeParse(body);
     if (!parsed.success) {
@@ -80,14 +90,21 @@ export async function POST(req: NextRequest) {
 
     const cartItems = await prisma.cartItem.findMany({
       where: user ? { userId: user.id } : { sessionId: sessionId! },
-      include: { product: true },
+      include: {
+        product: {
+          include: {
+            store: { include: { owner: true } },
+            category: { select: { commissionRate: true } },
+          },
+        },
+      },
     });
 
     if (cartItems.length === 0) {
       return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
     }
 
-    let subtotal = 0;
+    let grandSubtotal = 0;
     for (const item of cartItems) {
       if (!item.product.isActive) {
         return NextResponse.json({ error: `${item.product.name} is no longer available.` }, { status: 400 });
@@ -98,8 +115,14 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      if (data.paymentMethod === PaymentMethod.COD && item.product.store && !item.product.store.codEnabled) {
+        return NextResponse.json(
+          { error: `${item.product.store.name} accepts online payment only.` },
+          { status: 400 }
+        );
+      }
       const unitPrice = item.product.discountPrice ?? item.product.regularPrice;
-      subtotal += unitPrice * item.quantity;
+      grandSubtotal += unitPrice * item.quantity;
     }
 
     const areaRule = await prisma.deliveryArea.findUnique({
@@ -119,18 +142,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (areaRule && subtotal < areaRule.minOrderAmount) {
+    if (areaRule && grandSubtotal < areaRule.minOrderAmount) {
       return NextResponse.json(
         { error: `Minimum order amount for ${areaRule.area} is ৳${areaRule.minOrderAmount}.` },
         { status: 400 }
       );
     }
 
-    const baseDeliveryCharge = areaRule ? areaRule.deliveryCharge : 80;
-    const freeDeliveryThreshold = areaRule ? areaRule.freeDeliveryMin : 1500;
-    const deliveryCharge = subtotal >= freeDeliveryThreshold ? 0 : baseDeliveryCharge;
+    // Group cart items by seller storeId (multi-seller order splitting)
+    const groups = new Map<string, typeof cartItems>();
+    for (const item of cartItems) {
+      const key = item.product.storeId || "PLATFORM";
+      const list = groups.get(key) || [];
+      list.push(item);
+      groups.set(key, list);
+    }
 
-    let discountAmount = 0;
+    // Coupon discount
+    let totalDiscount = 0;
     let appliedCouponCode: string | null = null;
     if (data.couponCode && data.couponCode.trim()) {
       const coupon = await prisma.coupon.findUnique({
@@ -141,23 +170,64 @@ export async function POST(req: NextRequest) {
         coupon.isActive &&
         (!coupon.expiresAt || coupon.expiresAt >= new Date()) &&
         (!coupon.usageLimit || coupon.usedCount < coupon.usageLimit) &&
-        subtotal >= coupon.minOrderAmount
+        grandSubtotal >= coupon.minOrderAmount
       ) {
         if (coupon.discountType === "PERCENTAGE") {
-          discountAmount = (subtotal * coupon.discountValue) / 100;
-          if (coupon.maxDiscount && discountAmount > coupon.maxDiscount) {
-            discountAmount = coupon.maxDiscount;
+          totalDiscount = (grandSubtotal * coupon.discountValue) / 100;
+          if (coupon.maxDiscount && totalDiscount > coupon.maxDiscount) {
+            totalDiscount = coupon.maxDiscount;
           }
         } else {
-          discountAmount = coupon.discountValue;
+          totalDiscount = coupon.discountValue;
         }
-        discountAmount = Math.min(subtotal, Math.round(discountAmount));
+        totalDiscount = Math.min(grandSubtotal, Math.round(totalDiscount));
         appliedCouponCode = coupon.code;
       }
     }
 
-    const totalAmount = Math.max(0, Math.round(subtotal - discountAmount + deliveryCharge));
-    const orderNumber = `DRK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const checkoutGroupId = `GRP-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const baseDate = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const primaryOrderNumber = `DRK-${baseDate}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    // Compute per-seller totals
+    const groupEntries = Array.from(groups.entries());
+    let grandTotalPayable = 0;
+    const preparedOrders = groupEntries.map(([storeKey, items], idx) => {
+      const store = items[0].product.store;
+      const subtotal = items.reduce((s, i) => s + (i.product.discountPrice ?? i.product.regularPrice) * i.quantity, 0);
+      const shareRatio = grandSubtotal > 0 ? subtotal / grandSubtotal : 1;
+      const discountAmount = Math.round(totalDiscount * shareRatio);
+      const baseFee = store ? store.shippingFee : areaRule ? areaRule.deliveryCharge : 80;
+      const freeMin = store ? store.freeShippingMin : areaRule ? areaRule.freeDeliveryMin : 1500;
+      const deliveryCharge = subtotal >= freeMin ? 0 : baseFee;
+      const totalAmount = Math.max(0, Math.round(subtotal - discountAmount + deliveryCharge));
+      grandTotalPayable += totalAmount;
+
+      // Commission calculation
+      let commissionAmount = 0;
+      if (store) {
+        if (store.commissionType === "FIXED") {
+          commissionAmount = store.commissionValue;
+        } else if (store.commissionType === "PERCENTAGE" && store.commissionValue > 0) {
+          commissionAmount = Math.round((subtotal * store.commissionValue) / 100);
+        } else {
+          const catRate = items[0].product.category?.commissionRate || 0;
+          commissionAmount = Math.round((subtotal * catRate) / 100);
+        }
+      }
+
+      return {
+        storeKey,
+        store,
+        items,
+        orderNumber: idx === 0 ? primaryOrderNumber : `${primaryOrderNumber}-${idx + 1}`,
+        subtotal,
+        discountAmount,
+        deliveryCharge,
+        totalAmount,
+        commissionAmount,
+      };
+    });
 
     let redirectUrl: string | null = null;
     let paymentReference: string | null = null;
@@ -166,8 +236,8 @@ export async function POST(req: NextRequest) {
     if (data.paymentMethod !== PaymentMethod.COD) {
       const paymentInit = await initiateOnlinePayment({
         method: data.paymentMethod,
-        orderNumber,
-        amount: totalAmount,
+        orderNumber: primaryOrderNumber,
+        amount: grandTotalPayable,
         customerName: data.customerName,
         customerPhone: data.customerPhone,
         customerEmail: data.customerEmail,
@@ -182,7 +252,7 @@ export async function POST(req: NextRequest) {
       gatewayName = paymentInit.gateway;
     }
 
-    const order = await prisma.$transaction(async (tx) => {
+    const createdOrders = await prisma.$transaction(async (tx) => {
       for (const item of cartItems) {
         await tx.product.update({
           where: { id: item.productId },
@@ -200,92 +270,127 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const created = await tx.order.create({
-        data: {
-          orderNumber,
-          userId: user?.id ?? null,
-          customerName: data.customerName.trim(),
-          customerPhone: data.customerPhone.trim(),
-          customerEmail: data.customerEmail?.trim() || null,
-          district: data.district,
-          city: data.city,
-          area: data.area,
-          deliveryAddress: data.deliveryAddress.trim(),
-          deliveryInstructions: data.deliveryInstructions?.trim() || null,
-          deliverySlot: data.deliverySlot,
-          paymentMethod: data.paymentMethod,
-          paymentStatus:
-            data.paymentMethod === PaymentMethod.COD
-              ? PaymentStatus.UNPAID
-              : PaymentStatus.PENDING_GATEWAY,
-          paymentReference,
-          subtotal,
-          discountAmount,
-          deliveryCharge,
-          totalAmount,
-          couponCode: appliedCouponCode,
-          status: OrderStatus.PENDING,
-          items: {
-            create: cartItems.map((item) => {
-              const price = item.product.discountPrice ?? item.product.regularPrice;
-              return {
-                productId: item.productId,
-                productName: item.product.name,
-                productSku: item.product.sku,
-                productImage: item.product.images[0] ?? null,
-                price,
-                quantity: item.quantity,
-                total: price * item.quantity,
-              };
-            }),
-          },
-          statusHistory: {
-            create: {
-              status: OrderStatus.PENDING,
-              note:
-                data.paymentMethod === PaymentMethod.COD
-                  ? "Order placed with Cash on Delivery"
-                  : `Order placed; awaiting ${gatewayName} verification`,
-              updatedBy: user?.email ?? "Guest",
-            },
-          },
-          paymentTransactions: {
-            create: {
-              gateway: gatewayName,
-              tranId: orderNumber,
-              amount: totalAmount,
-              currency: "BDT",
-              status:
-                data.paymentMethod === PaymentMethod.COD
-                  ? PaymentStatus.UNPAID
-                  : PaymentStatus.PENDING_GATEWAY,
-            },
-          },
-        },
-        include: { items: true },
-      });
-
-      if (user) {
-        await tx.notification.create({
+      const results = [];
+      for (const entry of preparedOrders) {
+        const created = await tx.order.create({
           data: {
-            userId: user.id,
-            title: `Order Placed (${orderNumber})`,
-            message: `Your order of ৳${totalAmount} has been received.`,
-            type: "ORDER",
-            link: `/track-order?orderNumber=${orderNumber}`,
+            orderNumber: entry.orderNumber,
+            checkoutGroupId,
+            userId: user?.id ?? null,
+            storeId: entry.store?.id ?? null,
+            customerName: data.customerName.trim(),
+            customerPhone: data.customerPhone.trim(),
+            customerEmail: data.customerEmail?.trim() || null,
+            district: data.district,
+            city: data.city,
+            area: data.area,
+            deliveryAddress: data.deliveryAddress.trim(),
+            deliveryInstructions: data.deliveryInstructions?.trim() || null,
+            deliverySlot: data.deliverySlot,
+            paymentMethod: data.paymentMethod,
+            paymentStatus:
+              data.paymentMethod === PaymentMethod.COD
+                ? PaymentStatus.UNPAID
+                : PaymentStatus.PENDING_GATEWAY,
+            paymentReference,
+            subtotal: entry.subtotal,
+            discountAmount: entry.discountAmount,
+            deliveryCharge: entry.deliveryCharge,
+            totalAmount: entry.totalAmount,
+            couponCode: appliedCouponCode,
+            status: OrderStatus.PENDING,
+            items: {
+              create: entry.items.map((item) => {
+                const price = item.product.discountPrice ?? item.product.regularPrice;
+                return {
+                  productId: item.productId,
+                  productName: item.product.name,
+                  productSku: item.product.sku,
+                  productImage: item.product.images[0] ?? null,
+                  price,
+                  quantity: item.quantity,
+                  total: price * item.quantity,
+                };
+              }),
+            },
+            statusHistory: {
+              create: {
+                status: OrderStatus.PENDING,
+                note:
+                  data.paymentMethod === PaymentMethod.COD
+                    ? "Order placed with Cash on Delivery"
+                    : `Order placed; awaiting ${gatewayName} verification`,
+                updatedBy: user?.email ?? "Guest",
+              },
+            },
+            paymentTransactions: {
+              create: {
+                gateway: gatewayName,
+                tranId: entry.orderNumber,
+                amount: entry.totalAmount,
+                currency: "BDT",
+                status:
+                  data.paymentMethod === PaymentMethod.COD
+                    ? PaymentStatus.UNPAID
+                    : PaymentStatus.PENDING_GATEWAY,
+              },
+            },
+            ...(entry.store
+              ? {
+                  sellerTransaction: {
+                    create: {
+                      storeId: entry.store.id,
+                      grossAmount: entry.subtotal,
+                      commissionAmount: entry.commissionAmount,
+                      netAmount: Math.max(0, entry.subtotal - entry.commissionAmount),
+                      status: "PENDING",
+                    },
+                  },
+                }
+              : {}),
           },
+          include: { items: true },
         });
+        results.push({ order: created, store: entry.store });
       }
 
       await tx.cartItem.deleteMany({
         where: user ? { userId: user.id } : { sessionId: sessionId! },
       });
 
-      return created;
+      return results;
     });
 
+    // Dispatch instant notifications to Customer and every Seller
+    if (user) {
+      await dispatchNotification({
+        userId: user.id,
+        email: user.email,
+        phone: user.phone,
+        title: `Order Placed (${primaryOrderNumber})`,
+        message: `Your order of ৳${grandTotalPayable} across ${createdOrders.length} store(s) has been received.`,
+        type: "ORDER",
+        link: `/track-order?orderNumber=${primaryOrderNumber}`,
+      });
+    }
+
+    for (const { order, store } of createdOrders) {
+      if (store?.owner) {
+        await dispatchNotification({
+          userId: store.owner.id,
+          email: store.email || store.owner.email,
+          phone: store.phone || store.owner.phone,
+          title: `New Order Received (${order.orderNumber})`,
+          message: `${order.customerName} placed a ৳${order.totalAmount} order in ${store.name}.`,
+          type: "ORDER",
+          link: `/seller?tab=orders`,
+        });
+      }
+    }
+
     return NextResponse.json({
-      order,
+      order: createdOrders[0].order,
+      orders: createdOrders.map((c) => c.order),
       redirectUrl,
       message: "Order placed successfully!",
     });

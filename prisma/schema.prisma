@@ -9,12 +9,45 @@ datasource db {
 
 enum Role {
   CUSTOMER
+  SELLER
   ADMIN
   SUPER_ADMIN
   MANAGER
   ORDER_MANAGER
   PRODUCT_MANAGER
   SUPPORT_STAFF
+}
+
+enum StoreStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+}
+
+enum ProductApprovalStatus {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+enum CommissionType {
+  NONE
+  PERCENTAGE
+  FIXED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  PAID
+  REJECTED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
 }
 
 enum DiscountType {
@@ -85,16 +118,170 @@ model User {
   otpExpiresAt   DateTime?
   resetToken     String?
   resetExpiresAt DateTime?
+  lastActiveAt   DateTime  @default(now())
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  addresses      Address[]
-  orders         Order[]
-  reviews        Review[]
-  wishlistItems  WishlistItem[]
-  cartItems      CartItem[]
-  returnRequests ReturnRequest[]
-  notifications  Notification[]
+  store                 Store?
+  addresses             Address[]
+  orders                Order[]
+  reviews               Review[]
+  storeReviews          StoreReview[]
+  wishlistItems         WishlistItem[]
+  cartItems             CartItem[]
+  returnRequests        ReturnRequest[]
+  notifications         Notification[]
+  customerConversations Conversation[] @relation("CustomerConversations")
+  sentMessages          Message[]      @relation("SentMessages")
+  disputes              Dispute[]
+  auditLogs             AuditLog[]
+}
+
+model Store {
+  id               String         @id @default(cuid())
+  ownerId          String         @unique
+  name             String
+  slug             String         @unique
+  description      String?
+  logoUrl          String?
+  bannerUrl        String?
+  address          String
+  district         String         @default("Dhaka")
+  city             String         @default("Dhaka")
+  area             String         @default("Dhanmondi")
+  phone            String
+  email            String
+  businessCategory String         @default("General Store")
+  policies         String?
+  socialLinks      Json           @default("{}")
+  status           StoreStatus    @default(PENDING)
+  isVerified       Boolean        @default(false)
+  isFeatured       Boolean        @default(false)
+  codEnabled       Boolean        @default(true)
+  shippingFee      Float          @default(60)
+  freeShippingMin  Float          @default(1500)
+  commissionType   CommissionType @default(PERCENTAGE)
+  commissionValue  Float          @default(0)
+  rating           Float          @default(0)
+  reviewCount      Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  owner         User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  products      Product[]
+  orders        Order[]
+  storeReviews  StoreReview[]
+  conversations Conversation[]
+  transactions  SellerTransaction[]
+  withdrawals   WithdrawalRequest[]
+  disputes      Dispute[]
+}
+
+model StoreReview {
+  id        String   @id @default(cuid())
+  storeId   String
+  userId    String
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, userId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  customerId    String
+  storeId       String
+  productId     String?
+  lastMessage   String?
+  lastMessageAt DateTime @default(now())
+  customerUnread Int     @default(0)
+  sellerUnread  Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  customer User      @relation("CustomerConversations", fields: [customerId], references: [id], onDelete: Cascade)
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  messages Message[]
+
+  @@unique([customerId, storeId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  text           String
+  imageUrl       String?
+  isRead         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model SellerTransaction {
+  id               String   @id @default(cuid())
+  storeId          String
+  orderId          String   @unique
+  grossAmount      Float
+  commissionAmount Float
+  netAmount        Float
+  status           String   @default("PENDING") // PENDING | AVAILABLE | REVERSED
+  createdAt        DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model WithdrawalRequest {
+  id          String           @id @default(cuid())
+  storeId     String
+  amount      Float
+  method      String           // BKASH | NAGAD | ROCKET | BANK
+  accountInfo String
+  status      WithdrawalStatus @default(PENDING)
+  referenceId String?
+  adminNote   String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+model Dispute {
+  id         String        @id @default(cuid())
+  orderId    String
+  userId     String
+  storeId    String?
+  subject    String
+  details    String
+  status     DisputeStatus @default(OPEN)
+  resolution String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  order Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store Store? @relation(fields: [storeId], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 }
 
 model Address {
@@ -114,18 +301,19 @@ model Address {
 }
 
 model Category {
-  id          String     @id @default(cuid())
-  name        String
-  nameBn      String
-  slug        String     @unique
-  description String?
-  imageUrl    String?
-  icon        String?
-  parentId    String?
-  sortOrder   Int        @default(0)
-  isFeatured  Boolean    @default(false)
-  isActive    Boolean    @default(true)
-  createdAt   DateTime   @default(now())
+  id             String     @id @default(cuid())
+  name           String
+  nameBn         String
+  slug           String     @unique
+  description    String?
+  imageUrl       String?
+  icon           String?
+  parentId       String?
+  sortOrder      Int        @default(0)
+  commissionRate Float?
+  isFeatured     Boolean    @default(false)
+  isActive       Boolean    @default(true)
+  createdAt      DateTime   @default(now())
 
   parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children Category[] @relation("CategoryHierarchy")
@@ -145,48 +333,53 @@ model Brand {
 }
 
 model Product {
-  id                String   @id @default(cuid())
+  id                String                @id @default(cuid())
   name              String
   nameBn            String?
-  slug              String   @unique
-  sku               String   @unique
-  barcode           String?  @unique
+  slug              String                @unique
+  sku               String                @unique
+  barcode           String?               @unique
   description       String
   shortDescription  String?
-  specifications    Json     @default("{}")
+  specifications    Json                  @default("{}")
   regularPrice      Float
   discountPrice     Float?
-  discountPercent   Int      @default(0)
-  stock             Int      @default(0)
-  lowStockThreshold Int      @default(10)
-  unit              String   @default("1 pc")
+  discountPercent   Int                   @default(0)
+  stock             Int                   @default(0)
+  lowStockThreshold Int                   @default(10)
+  unit              String                @default("1 pc")
   images            String[]
-  rating            Float    @default(0)
-  reviewCount       Int      @default(0)
-  soldCount         Int      @default(0)
-  badges            String[] @default([])
-  isFeatured        Boolean  @default(false)
-  isTrending        Boolean  @default(false)
-  isNewArrival      Boolean  @default(false)
-  isBestSeller      Boolean  @default(false)
-  isDailyEssential  Boolean  @default(false)
-  isFlashSale       Boolean  @default(false)
-  isActive          Boolean  @default(true)
+  rating            Float                 @default(0)
+  reviewCount       Int                   @default(0)
+  soldCount         Int                   @default(0)
+  badges            String[]              @default([])
+  isFeatured        Boolean               @default(false)
+  isTrending        Boolean               @default(false)
+  isNewArrival      Boolean               @default(false)
+  isBestSeller      Boolean               @default(false)
+  isDailyEssential  Boolean               @default(false)
+  isFlashSale       Boolean               @default(false)
+  isActive          Boolean               @default(true)
+  approvalStatus    ProductApprovalStatus @default(APPROVED)
   categoryId        String
   brandId           String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  storeId           String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
   category      Category         @relation(fields: [categoryId], references: [id])
   brand         Brand?           @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  store         Store?           @relation(fields: [storeId], references: [id], onDelete: SetNull)
   variants      ProductVariant[]
   reviews       Review[]
   cartItems     CartItem[]
   wishlistItems WishlistItem[]
   orderItems    OrderItem[]
+  conversations Conversation[]
 
   @@index([categoryId])
   @@index([brandId])
+  @@index([storeId])
   @@index([isActive, isFlashSale])
   @@index([isActive, isBestSeller])
 }
@@ -268,7 +461,9 @@ model Coupon {
 model Order {
   id                   String        @id @default(cuid())
   orderNumber          String        @unique
+  checkoutGroupId      String?
   userId               String?
+  storeId              String?
   customerName         String
   customerPhone        String
   customerEmail        String?
@@ -291,13 +486,18 @@ model Order {
   updatedAt            DateTime      @updatedAt
 
   user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  store               Store?               @relation(fields: [storeId], references: [id], onDelete: SetNull)
   items               OrderItem[]
   statusHistory       OrderStatusHistory[]
   paymentTransactions PaymentTransaction[]
   courierShipments    CourierShipment[]
   returnRequests      ReturnRequest[]
+  sellerTransaction   SellerTransaction?
+  disputes            Dispute[]
 
   @@index([userId])
+  @@index([storeId])
+  @@index([checkoutGroupId])
   @@index([orderNumber])
   @@index([status])
 }

@@ -16,12 +16,15 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   ShoppingBag,
+  Store,
   Tag,
   Trash2,
   Truck,
   Upload,
   Users,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { useStore } from "@/components/StoreProvider";
@@ -29,11 +32,14 @@ import { formatBDT } from "@/lib/format";
 
 type AdminTab =
   | "overview"
+  | "sellers"
   | "products"
   | "orders"
   | "couriers"
   | "payments"
+  | "withdrawals"
   | "returns"
+  | "disputes"
   | "categories"
   | "marketing"
   | "delivery"
@@ -85,6 +91,10 @@ export default function AdminDashboardPage() {
   const [courierProviders, setCourierProviders] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [returnsList, setReturnsList] = useState<any[]>([]);
+  const [sellersList, setSellersList] = useState<any[]>([]);
+  const [withdrawalsList, setWithdrawalsList] = useState<any[]>([]);
+  const [disputesList, setDisputesList] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [brands, setBrands] = useState<any[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
@@ -126,7 +136,7 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes, crRes, txRes, rtRes] = await Promise.all([
+      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes, crRes, txRes, rtRes, slRes, wdRes, dpRes] = await Promise.all([
         fetch("/api/admin/analytics"),
         fetch("/api/admin/products"),
         fetch("/api/admin/orders"),
@@ -141,6 +151,9 @@ export default function AdminDashboardPage() {
         fetch("/api/admin/couriers"),
         fetch("/api/admin/payments/refund"),
         fetch("/api/returns"),
+        fetch("/api/admin/sellers"),
+        fetch("/api/admin/withdrawals"),
+        fetch("/api/admin/disputes"),
       ]);
       if (anRes.ok) setAnalytics(await anRes.json());
       if (pRes.ok) setProducts((await pRes.json()).products || []);
@@ -152,6 +165,13 @@ export default function AdminDashboardPage() {
       }
       if (txRes.ok) setTransactions((await txRes.json()).transactions || []);
       if (rtRes.ok) setReturnsList((await rtRes.json()).returns || []);
+      if (slRes.ok) setSellersList((await slRes.json()).stores || []);
+      if (wdRes.ok) setWithdrawalsList((await wdRes.json()).withdrawals || []);
+      if (dpRes.ok) {
+        const dd = await dpRes.json();
+        setDisputesList(dd.disputes || []);
+        setAuditLogs(dd.auditLogs || []);
+      }
       if (cRes.ok) {
         const cats = (await cRes.json()).categories || [];
         setCategories(cats);
@@ -316,11 +336,14 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
         {[
           { id: "overview", label: "Overview", icon: BarChart3 },
+          { id: "sellers", label: "Sellers & Stores", icon: Store },
           { id: "products", label: "Products & Bulk", icon: ShoppingBag },
           { id: "orders", label: "Orders", icon: Package },
           { id: "couriers", label: "Couriers", icon: Truck },
           { id: "payments", label: "Payments & Refunds", icon: CreditCard },
+          { id: "withdrawals", label: "Withdrawals", icon: Wallet },
           { id: "returns", label: "Returns", icon: RotateCcw },
+          { id: "disputes", label: "Disputes & Audit", icon: ShieldCheck },
           { id: "categories", label: "Categories & Brands", icon: Layers },
           { id: "marketing", label: "Banners, Flash & Coupons", icon: Zap },
           { id: "delivery", label: "Delivery Areas", icon: MapPin },
@@ -415,6 +438,188 @@ export default function AdminDashboardPage() {
                       ))}
                     </div>
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SELLERS & STORES */}
+          {tab === "sellers" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-gray-50 uppercase text-gray-600">
+                  <tr>
+                    <th className="p-3">Store</th>
+                    <th className="p-3">Owner</th>
+                    <th className="p-3">Products / Orders</th>
+                    <th className="p-3">Commission</th>
+                    <th className="p-3">Verified</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {sellersList.map((st) => (
+                    <tr key={st.id}>
+                      <td className="p-3">
+                        <Link href={`/store/${st.slug}`} className="font-bold text-emerald-700 hover:underline">{st.name}</Link>
+                        <div className="text-gray-400">{st.businessCategory}</div>
+                      </td>
+                      <td className="p-3">{st.owner?.name} ({st.owner?.email})</td>
+                      <td className="p-3">{st._count?.products || 0} / {st._count?.orders || 0}</td>
+                      <td className="p-3">
+                        <input
+                          type="number"
+                          defaultValue={st.commissionValue}
+                          onBlur={async (e) => {
+                            const val = Number(e.target.value);
+                            if (val !== st.commissionValue) {
+                              await fetch("/api/admin/sellers", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ storeId: st.id, commissionType: val > 0 ? "PERCENTAGE" : "NONE", commissionValue: val }),
+                              });
+                              showToast("Commission updated");
+                              loadAll();
+                            }
+                          }}
+                          className="w-16 px-2 py-1 border rounded-lg"
+                        />%
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch("/api/admin/sellers", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ storeId: st.id, isVerified: !st.isVerified }),
+                            });
+                            loadAll();
+                          }}
+                          className={`px-2 py-1 rounded-lg font-bold ${st.isVerified ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"}`}
+                        >
+                          {st.isVerified ? "Verified" : "Verify"}
+                        </button>
+                      </td>
+                      <td className="p-3">
+                        <select
+                          value={st.status}
+                          onChange={async (e) => {
+                            await fetch("/api/admin/sellers", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ storeId: st.id, status: e.target.value }),
+                            });
+                            showToast(`Store ${e.target.value}`);
+                            loadAll();
+                          }}
+                          className="px-2 py-1 border rounded-lg bg-white font-semibold"
+                        >
+                          {["PENDING", "APPROVED", "SUSPENDED"].map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* WITHDRAWALS */}
+          {tab === "withdrawals" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-gray-50 uppercase text-gray-600">
+                  <tr>
+                    <th className="p-3">Store</th>
+                    <th className="p-3">Method &amp; Account</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Settlement</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {withdrawalsList.map((w) => (
+                    <tr key={w.id}>
+                      <td className="p-3 font-bold">{w.store?.name}</td>
+                      <td className="p-3">{w.method}: {w.accountInfo}</td>
+                      <td className="p-3 font-bold text-emerald-700">{formatBDT(w.amount)}</td>
+                      <td className="p-3">{w.status} {w.referenceId ? `(Ref: ${w.referenceId})` : ""}</td>
+                      <td className="p-3 flex gap-2">
+                        {w.status === "PENDING" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const ref = window.prompt("Enter verified payout reference ID (e.g. bKash TrxID):");
+                                if (!ref) return;
+                                const r = await fetch("/api/admin/withdrawals", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ id: w.id, status: "PAID", referenceId: ref }),
+                                });
+                                if (r.ok) {
+                                  showToast("Marked as PAID");
+                                  loadAll();
+                                }
+                              }}
+                              className="bg-emerald-600 text-white px-2.5 py-1 rounded-lg font-bold"
+                            >
+                              Mark Paid
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch("/api/admin/withdrawals", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ id: w.id, status: "REJECTED" }),
+                                });
+                                loadAll();
+                              }}
+                              className="bg-red-100 text-red-700 px-2.5 py-1 rounded-lg font-bold"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* DISPUTES & AUDIT LOGS */}
+          {tab === "disputes" && (
+            <div className="space-y-6 text-xs">
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-2">
+                <h2 className="font-bold text-base">Disputes ({disputesList.length})</h2>
+                {disputesList.length === 0 ? (
+                  <p className="text-gray-500">No open disputes.</p>
+                ) : (
+                  disputesList.map((d) => (
+                    <div key={d.id} className="border-t pt-2 flex justify-between">
+                      <div>
+                        <strong>{d.subject}</strong> — {d.order?.orderNumber} ({d.user?.email})
+                        <div className="text-gray-500">{d.details}</div>
+                      </div>
+                      <span className="font-bold">{d.status}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-2">
+                <h2 className="font-bold text-base">Security Audit Logs</h2>
+                <div className="divide-y max-h-72 overflow-y-auto">
+                  {auditLogs.map((l) => (
+                    <div key={l.id} className="py-2 flex justify-between">
+                      <span><strong>{l.action}</strong> on {l.entity} ({l.user?.email || "System"})</span>
+                      <span className="text-gray-400">{new Date(l.createdAt).toLocaleString()}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

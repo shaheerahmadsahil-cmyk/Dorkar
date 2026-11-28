@@ -7,8 +7,15 @@ export interface AuthUser {
   name: string;
   email: string;
   phone: string | null;
-  role: "CUSTOMER" | "ADMIN" | "SUPER_ADMIN" | "MANAGER" | "ORDER_MANAGER" | "PRODUCT_MANAGER" | "SUPPORT_STAFF";
+  role: "CUSTOMER" | "SELLER" | "ADMIN" | "SUPER_ADMIN" | "MANAGER" | "ORDER_MANAGER" | "PRODUCT_MANAGER" | "SUPPORT_STAFF";
   isVerified: boolean;
+  store?: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    isVerified: boolean;
+  } | null;
 }
 
 export interface CartProduct {

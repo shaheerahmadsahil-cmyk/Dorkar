@@ -22,6 +22,9 @@ export type AdminPermission =
   | "couriers"
   | "payments"
   | "returns"
+  | "sellers"
+  | "withdrawals"
+  | "disputes"
   | "settings"
   | "users";
 
@@ -37,10 +40,24 @@ const ADMIN_ROLES: Role[] = [
 const ROLE_PERMISSIONS: Record<string, AdminPermission[] | "*"> = {
   ADMIN: "*",
   SUPER_ADMIN: "*",
-  MANAGER: ["analytics", "orders", "products", "categories", "marketing", "delivery", "customers", "couriers", "payments", "returns"],
+  MANAGER: [
+    "analytics",
+    "orders",
+    "products",
+    "categories",
+    "marketing",
+    "delivery",
+    "customers",
+    "couriers",
+    "payments",
+    "returns",
+    "sellers",
+    "withdrawals",
+    "disputes",
+  ],
   ORDER_MANAGER: ["analytics", "orders", "couriers", "returns", "delivery"],
   PRODUCT_MANAGER: ["analytics", "products", "categories", "marketing"],
-  SUPPORT_STAFF: ["orders", "customers", "returns"],
+  SUPPORT_STAFF: ["orders", "customers", "returns", "disputes"],
 };
 
 export function isAdminRole(role: string | Role): boolean {
@@ -99,9 +116,26 @@ export async function getCurrentUser() {
       phone: true,
       role: true,
       isVerified: true,
+      lastActiveAt: true,
       createdAt: true,
+      store: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          isVerified: true,
+        },
+      },
     },
   });
+
+  if (user) {
+    // Non-blocking heartbeat update
+    prisma.user
+      .update({ where: { id: user.id }, data: { lastActiveAt: new Date() } })
+      .catch(() => {});
+  }
 
   return user;
 }
@@ -112,6 +146,15 @@ export async function requireAuth() {
     throw new Error("UNAUTHORIZED");
   }
   return user;
+}
+
+export async function requireSeller() {
+  const user = await requireAuth();
+  const store = await prisma.store.findUnique({ where: { ownerId: user.id } });
+  if (!store) {
+    throw new Error("NO_STORE");
+  }
+  return { user, store };
 }
 
 export async function requireAdmin() {

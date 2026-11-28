@@ -13,6 +13,15 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     include: {
       category: { select: { id: true, name: true, slug: true } },
       brand: { select: { id: true, name: true, slug: true } },
+      store: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          isVerified: true,
+          owner: { select: { lastActiveAt: true } },
+        },
+      },
       reviews: {
         include: { user: { select: { name: true } } },
         orderBy: { createdAt: "desc" },
@@ -45,6 +54,12 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
   const serializedProduct = {
     ...product,
     specifications: (product.specifications as Record<string, string>) || {},
+    store: product.store
+      ? {
+          ...product.store,
+          owner: { lastActiveAt: product.store.owner.lastActiveAt.toISOString() },
+        }
+      : null,
     reviews: product.reviews.map((r) => ({
       ...r,
       createdAt: r.createdAt.toISOString(),

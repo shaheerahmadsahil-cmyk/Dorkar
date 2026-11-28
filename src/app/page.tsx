@@ -46,7 +46,7 @@ function ProductSection({
 }
 
 export default async function HomePage() {
-  const [heroBanners, midBanners, categories, flashSale, allProducts] = await Promise.all([
+  const [heroBanners, midBanners, categories, flashSale, allProducts, featuredStores] = await Promise.all([
     prisma.banner.findMany({
       where: { isActive: true, placement: "HERO" },
       orderBy: { sortOrder: "asc" },
@@ -65,12 +65,18 @@ export default async function HomePage() {
       orderBy: { endsAt: "asc" },
     }),
     prisma.product.findMany({
-      where: { isActive: true },
+      where: { isActive: true, approvalStatus: "APPROVED" },
       include: {
         brand: { select: { name: true, slug: true } },
         category: { select: { name: true, slug: true } },
       },
       orderBy: { soldCount: "desc" },
+    }),
+    prisma.store.findMany({
+      where: { status: "APPROVED" },
+      include: { _count: { select: { products: true } } },
+      orderBy: [{ isFeatured: "desc" }, { rating: "desc" }],
+      take: 6,
     }),
   ]);
 
@@ -163,6 +169,41 @@ export default async function HomePage() {
         href="/products?section=best-sellers"
         products={bestSellers}
       />
+
+      {/* Featured Marketplace Stores */}
+      {featuredStores.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900">Featured Shops &amp; Popular Sellers</h2>
+              <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+                Shop directly from verified Bangladeshi stores — or{" "}
+                <Link href="/sell" className="text-orange-600 font-bold hover:underline">open your own store for free</Link>
+              </p>
+            </div>
+            <Link href="/stores" className="text-sm font-bold text-emerald-700 hover:underline">
+              Explore All Shops →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {featuredStores.map((st) => (
+              <Link
+                key={st.id}
+                href={`/store/${st.slug}`}
+                className="bg-white border border-gray-200 hover:border-emerald-400 hover:shadow-md rounded-2xl p-4 text-center transition-all flex flex-col items-center gap-2"
+              >
+                <img
+                  src={st.logoUrl || "/images/products/dorkar-cotton-kitchen-towel-set.svg"}
+                  alt={st.name}
+                  className="w-14 h-14 rounded-xl object-contain bg-gray-50 border p-1"
+                />
+                <div className="font-bold text-xs text-gray-900 line-clamp-1">{st.name}</div>
+                <div className="text-[10px] text-emerald-700 font-semibold">{st._count.products} Products</div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Mid Promo Banner */}
       {midBanners[0] && (

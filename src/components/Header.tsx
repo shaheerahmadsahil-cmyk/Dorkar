@@ -359,6 +359,15 @@ export function Header() {
                 <Link href="/track-order" onClick={() => setAccountOpen(false)} className="block px-4 py-2 hover:bg-emerald-50 text-gray-700">
                   Track Order
                 </Link>
+                {user.store ? (
+                  <Link href="/seller" onClick={() => setAccountOpen(false)} className="block px-4 py-2 hover:bg-emerald-50 text-emerald-700 font-semibold">
+                    Seller Dashboard ({user.store.name})
+                  </Link>
+                ) : (
+                  <Link href="/sell" onClick={() => setAccountOpen(false)} className="block px-4 py-2 hover:bg-orange-50 text-orange-600 font-semibold">
+                    Open Free Store
+                  </Link>
+                )}
                 {["ADMIN", "SUPER_ADMIN", "MANAGER", "ORDER_MANAGER", "PRODUCT_MANAGER", "SUPPORT_STAFF"].includes(user.role) && (
                   <Link
                     href="/admin"
@@ -466,6 +475,12 @@ export function Header() {
           <Link href="/products?flashSale=true" className="text-orange-600 font-bold hover:text-orange-700">
             ⚡ Flash Sale
           </Link>
+          <Link href="/stores" className="hover:text-emerald-700 font-semibold">
+            Explore Shops
+          </Link>
+          <Link href="/sell" className="text-emerald-700 font-bold hover:underline">
+            + Open Free Store
+          </Link>
           <Link href="/products?section=best-sellers" className="hover:text-emerald-700">
             Best Sellers
           </Link>
@@ -477,12 +492,6 @@ export function Header() {
           </Link>
           <Link href="/categories/fish-meat" className="hover:text-emerald-700">
             Fish &amp; Meat
-          </Link>
-          <Link href="/categories/baby-food-care" className="hover:text-emerald-700">
-            Baby Care
-          </Link>
-          <Link href="/categories/electronics" className="hover:text-emerald-700">
-            Electronics
           </Link>
           <Link href="/products" className="ml-auto text-emerald-700 font-semibold hover:underline">
             All Products →

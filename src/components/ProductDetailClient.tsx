@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Heart, Minus, Plus, ShieldCheck, ShoppingCart, Star, Truck, Zap, ZoomIn } from "lucide-react";
+import { CheckCircle2, Heart, MessageCircle, Minus, Plus, ShieldCheck, ShoppingCart, Star, Store, Truck, Zap, ZoomIn } from "lucide-react";
 import { useStore } from "./StoreProvider";
 import { ProductCard, ProductCardData } from "./ProductCard";
 import { RecentlyViewedSection } from "./HomeClientWidgets";
+import { ChatWidget } from "./ChatWidget";
 import { formatBDT } from "@/lib/format";
 
 interface ReviewItem {
@@ -25,6 +26,13 @@ interface ProductDetailProps {
     description: string;
     shortDescription: string | null;
     specifications: Record<string, string>;
+    store?: {
+      id: string;
+      name: string;
+      slug: string;
+      isVerified: boolean;
+      owner: { lastActiveAt: string };
+    } | null;
     reviews: ReviewItem[];
   };
   relatedProducts: ProductCardData[];
@@ -43,6 +51,7 @@ export function ProductDetailClient({
   const [zoomed, setZoomed] = useState(false);
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
   const [qty, setQty] = useState(1);
+  const [chatOpen, setChatOpen] = useState(false);
 
   // Reviews state
   const [reviews, setReviews] = useState<ReviewItem[]>(product.reviews);
@@ -181,6 +190,21 @@ export function ProductDetailClient({
         {/* Product Info */}
         <div className="lg:col-span-7 space-y-5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {product.store && (
+              <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                <Store className="w-3.5 h-3.5 text-emerald-700" />
+                <Link href={`/store/${product.store.slug}`} className="font-bold text-emerald-800 hover:underline">
+                  {product.store.name}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(true)}
+                  className="ml-1 inline-flex items-center gap-1 text-orange-600 font-bold hover:underline"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Chat
+                </button>
+              </div>
+            )}
             {product.brand && (
               <Link
                 href={`/products?brand=${product.brand.slug}`}
@@ -425,6 +449,17 @@ export function ProductDetailClient({
 
       {/* Recently Viewed */}
       <RecentlyViewedSection />
+
+      {chatOpen && product.store && (
+        <ChatWidget
+          storeId={product.store.id}
+          storeName={product.store.name}
+          productId={product.id}
+          productName={product.name}
+          isOnline={Date.now() - new Date(product.store.owner.lastActiveAt).getTime() < 5 * 60 * 1000}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
     </div>
   );
 }

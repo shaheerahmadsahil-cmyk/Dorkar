@@ -1,4 +1,4 @@
-import { PrismaClient, Role, DiscountType, PaymentMethod, PaymentStatus, OrderStatus, BannerPlacement } from "@prisma/client";
+import { PrismaClient, Role, DiscountType, PaymentMethod, PaymentStatus, OrderStatus, BannerPlacement, StoreStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
@@ -91,6 +91,72 @@ async function main() {
       passwordHash: customerPasswordHash,
       role: Role.CUSTOMER,
       isVerified: true,
+    },
+  });
+
+  const sellerPasswordHash = await bcrypt.hash("Seller@1234", 10);
+  const sellerUser = await prisma.user.upsert({
+    where: { email: "seller@dorkar.com.bd" },
+    update: {},
+    create: {
+      name: "Sahil Ahmad",
+      email: "seller@dorkar.com.bd",
+      phone: "01799887766",
+      passwordHash: sellerPasswordHash,
+      role: Role.SELLER,
+      isVerified: true,
+    },
+  });
+
+  const sahilStore = await prisma.store.upsert({
+    where: { slug: "sahil-fashion" },
+    update: { status: StoreStatus.APPROVED, isVerified: true, isFeatured: true },
+    create: {
+      ownerId: sellerUser.id,
+      name: "Sahil Fashion & Lifestyle",
+      slug: "sahil-fashion",
+      description: "Quality Bangladeshi fashion, home textiles, and everyday lifestyle essentials.",
+      logoUrl: "/images/products/dorkar-cotton-kitchen-towel-set.svg",
+      bannerUrl: "/images/banners/hero-fresh-grocery.svg",
+      address: "House 12, Road 4, Dhanmondi",
+      district: "Dhaka",
+      city: "Dhaka",
+      area: "Dhanmondi",
+      phone: "01799887766",
+      email: "seller@dorkar.com.bd",
+      businessCategory: "Fashion & Lifestyle",
+      policies: "7-day easy return on unused items.",
+      status: StoreStatus.APPROVED,
+      isVerified: true,
+      isFeatured: true,
+      rating: 4.9,
+      reviewCount: 14,
+    },
+  });
+
+  const officialStore = await prisma.store.upsert({
+    where: { slug: "dorkar-official" },
+    update: { status: StoreStatus.APPROVED, isVerified: true, isFeatured: true },
+    create: {
+      ownerId: admin.id,
+      name: "DORKAR Official Superstore",
+      slug: "dorkar-official",
+      description: "Official flagship superstore for fresh groceries, fish, meat, dairy & household staples.",
+      logoUrl: "/images/products/aci-pure-miniket-rice-5kg.svg",
+      bannerUrl: "/images/banners/hero-flash-deals.svg",
+      address: "House 18, Road 27, Dhanmondi",
+      district: "Dhaka",
+      city: "Dhaka",
+      area: "Dhanmondi",
+      phone: "09612345678",
+      email: "support@dorkar.com.bd",
+      businessCategory: "Grocery & Daily Needs",
+      policies: "100% authentic & fresh guarantee.",
+      status: StoreStatus.APPROVED,
+      isVerified: true,
+      isFeatured: true,
+      rating: 4.9,
+      reviewCount: 58,
     },
   });
 
@@ -1270,6 +1336,16 @@ async function main() {
       },
     });
   }
+
+  console.log("Assigning demo stores to products...");
+  await prisma.product.updateMany({
+    where: { slug: { in: ["dorkar-cotton-kitchen-towel-set", "dorkar-nonstick-fry-pan-24cm", "walton-electric-kettle-1-8l"] } },
+    data: { storeId: sahilStore.id },
+  });
+  await prisma.product.updateMany({
+    where: { storeId: null },
+    data: { storeId: officialStore.id },
+  });
 
   console.log("Seed completed successfully!");
 }
