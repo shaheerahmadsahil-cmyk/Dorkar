@@ -66,7 +66,10 @@ export async function sendEmail({ to, subject, html, text }: SendEmailParams): P
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
-    const from = process.env.RESEND_FROM_EMAIL?.trim() || "DORKAR <onboarding@resend.dev>";
+    const domain = process.env.RESEND_EMAIL_DOMAIN?.trim();
+    const from =
+      process.env.RESEND_FROM_EMAIL?.trim() ||
+      (domain ? `DORKAR <no-reply@${domain}>` : "DORKAR <onboarding@resend.dev>");
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",

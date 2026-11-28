@@ -22,7 +22,10 @@ export async function dispatchNotification(params: {
 
   // 2. Optional Email via Resend when RESEND_API_KEY is configured
   if (params.email && process.env.RESEND_API_KEY) {
-    const from = process.env.RESEND_FROM_EMAIL || "DORKAR <onboarding@resend.dev>";
+    const domain = process.env.RESEND_EMAIL_DOMAIN?.trim();
+    const from =
+      process.env.RESEND_FROM_EMAIL?.trim() ||
+      (domain ? `DORKAR <no-reply@${domain}>` : "DORKAR <onboarding@resend.dev>");
     fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
