@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { OrderStatus, PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requirePermission("orders");
     const orders = await prisma.order.findMany({
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: "desc" } },
+        courierShipments: { orderBy: { createdAt: "desc" } },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -21,7 +22,7 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requirePermission("orders");
     const { orderId, status, paymentStatus, note } = await req.json();
     if (!orderId) return NextResponse.json({ error: "Order ID required." }, { status: 400 });
 
@@ -50,6 +51,18 @@ export async function PATCH(req: NextRequest) {
       },
       include: { items: true, statusHistory: { orderBy: { createdAt: "asc" } } },
     });
+
+    if (order.userId && status && status !== existing.status) {
+      await prisma.notification.create({
+        data: {
+          userId: order.userId,
+          title: `Order ${order.orderNumber} — ${status.replace(/_/g, " ")}`,
+          message: note || `Your order status has been updated to ${status.replace(/_/g, " ")}.`,
+          type: "ORDER",
+          link: `/track-order?orderNumber=${order.orderNumber}`,
+        },
+      });
+    }
 
     return NextResponse.json({ order });
   } catch {

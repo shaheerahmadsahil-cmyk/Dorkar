@@ -7,7 +7,7 @@ export interface AuthUser {
   name: string;
   email: string;
   phone: string | null;
-  role: "CUSTOMER" | "ADMIN";
+  role: "CUSTOMER" | "ADMIN" | "SUPER_ADMIN" | "MANAGER" | "ORDER_MANAGER" | "PRODUCT_MANAGER" | "SUPPORT_STAFF";
   isVerified: boolean;
 }
 
@@ -72,6 +72,9 @@ interface StoreContextType {
   toggleWishlist: (productId: string) => Promise<void>;
   recentlyViewed: RecentProduct[];
   trackRecentlyViewed: (p: RecentProduct) => void;
+  compareList: any[];
+  toggleCompare: (p: any) => void;
+  clearCompare: () => void;
   showToast: (message: string, type?: "success" | "error") => void;
 }
 
@@ -98,6 +101,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [selectedArea, setSelectedAreaState] = useState<DeliveryAreaInfo>(DEFAULT_AREA);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [recentlyViewed, setRecentlyViewed] = useState<RecentProduct[]>([]);
+  const [compareList, setCompareList] = useState<any[]>([]);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
   const showToast = useCallback((message: string, type: "success" | "error" = "success") => {
@@ -262,6 +266,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const toggleCompare = useCallback(
+    (p: any) => {
+      setCompareList((prev) => {
+        if (prev.some((item) => item.id === p.id)) {
+          return prev.filter((item) => item.id !== p.id);
+        }
+        if (prev.length >= 4) {
+          showToast("You can compare up to 4 products at a time.", "error");
+          return prev;
+        }
+        showToast("Added to product comparison");
+        return [...prev, p];
+      });
+    },
+    [showToast]
+  );
+
+  const clearCompare = useCallback(() => setCompareList([]), []);
+
   return (
     <StoreContext.Provider
       value={{
@@ -284,6 +307,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         toggleWishlist,
         recentlyViewed,
         trackRecentlyViewed,
+        compareList,
+        toggleCompare,
+        clearCompare,
         showToast,
       }}
     >

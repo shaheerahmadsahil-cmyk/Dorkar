@@ -8,7 +8,7 @@ import { useStore } from "@/components/StoreProvider";
 import { formatBDT } from "@/lib/format";
 
 interface GatewayOption {
-  method: "COD" | "BKASH" | "NAGAD" | "ROCKET" | "CARD";
+  method: "COD" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY" | "CARD" | "SSLCOMMERZ";
   label: string;
   configured: boolean;
   description: string;

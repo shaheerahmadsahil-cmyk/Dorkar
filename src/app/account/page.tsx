@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Heart, MapPin, Package, Star, Trash2, User } from "lucide-react";
+import { Bell, FileText, Heart, MapPin, Package, RotateCcw, Star, Trash2, User } from "lucide-react";
 import { useStore } from "@/components/StoreProvider";
 import { ProductCard, ProductCardData } from "@/components/ProductCard";
 import { formatBDT } from "@/lib/format";
@@ -49,6 +49,11 @@ function AccountInner() {
   const [addresses, setAddresses] = useState<AddressRecord[]>([]);
   const [wishlist, setWishlist] = useState<ProductCardData[]>([]);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [notifications, setNotifications] = useState<{ id: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: string }[]>([]);
+  const [returns, setReturns] = useState<{ id: string; reason: string; status: string; refundAmount: number | null; order: { orderNumber: string } }[]>([]);
+  const [retOrderNumber, setRetOrderNumber] = useState("");
+  const [retReason, setRetReason] = useState("");
+  const [retDetails, setRetDetails] = useState("");
 
   // Profile form
   const [name, setName] = useState("");
@@ -77,6 +82,8 @@ function AccountInner() {
       .then((d) => setWishlist((d.items || []).map((w: { product: ProductCardData }) => w.product)))
       .catch(() => {});
     fetch("/api/account/profile").then((r) => r.json()).then((d) => setReviews(d.reviews || [])).catch(() => {});
+    fetch("/api/notifications").then((r) => r.json()).then((d) => setNotifications(d.notifications || [])).catch(() => {});
+    fetch("/api/returns").then((r) => r.json()).then((d) => setReturns(d.returns || [])).catch(() => {});
   }, [user]);
 
   if (!user) {
@@ -162,6 +169,8 @@ function AccountInner() {
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
         {[
           { id: "orders", label: "Order History", icon: Package },
+          { id: "returns", label: "Returns & Refunds", icon: RotateCcw },
+          { id: "notifications", label: "Notifications", icon: Bell },
           { id: "wishlist", label: "Wishlist", icon: Heart },
           { id: "addresses", label: "Saved Addresses", icon: MapPin },
           { id: "reviews", label: "My Reviews", icon: Star },
@@ -202,12 +211,126 @@ function AccountInner() {
                   </span>
                   <span className="font-extrabold text-gray-900">{formatBDT(o.totalAmount)}</span>
                   <Link
+                    href={`/orders/${encodeURIComponent(o.orderNumber)}/invoice`}
+                    className="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> Invoice
+                  </Link>
+                  <Link
                     href={`/track-order?orderNumber=${encodeURIComponent(o.orderNumber)}`}
                     className="text-xs font-bold text-orange-600 hover:underline"
                   >
                     Track →
                   </Link>
                 </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "returns" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3">
+            <h3 className="font-bold text-gray-900">Your Return &amp; Refund Requests</h3>
+            {returns.length === 0 ? (
+              <div className="bg-white border border-gray-200 rounded-2xl p-6 text-sm text-gray-500">
+                No return requests submitted.
+              </div>
+            ) : (
+              returns.map((r) => (
+                <div key={r.id} className="bg-white border border-gray-200 rounded-2xl p-4 flex justify-between items-center text-sm">
+                  <div>
+                    <div className="font-bold text-gray-900">{r.order.orderNumber}</div>
+                    <div className="text-xs text-gray-500">{r.reason}</div>
+                  </div>
+                  <span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full">{r.status}</span>
+                </div>
+              ))
+            )}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await fetch("/api/returns", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ orderNumber: retOrderNumber, reason: retReason, details: retDetails }),
+              });
+              const data = await res.json();
+              if (!res.ok) showToast(data.error || "Could not submit return", "error");
+              else {
+                showToast("Return request submitted!");
+                setRetOrderNumber("");
+                setRetReason("");
+                setRetDetails("");
+                fetch("/api/returns").then((r) => r.json()).then((d) => setReturns(d.returns || []));
+              }
+            }}
+            className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 text-sm h-fit"
+          >
+            <h3 className="font-bold text-gray-900">Request Return / Refund</h3>
+            <input
+              required
+              placeholder="Delivered Order Number (e.g. DRK-20261128-1001)"
+              value={retOrderNumber}
+              onChange={(e) => setRetOrderNumber(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <input
+              required
+              placeholder="Reason (e.g. Damaged item, Wrong item)"
+              value={retReason}
+              onChange={(e) => setRetReason(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <textarea
+              rows={2}
+              placeholder="Additional details"
+              value={retDetails}
+              onChange={(e) => setRetDetails(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+            />
+            <button type="submit" className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs">
+              Submit Request
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "notifications" && (
+        <div className="space-y-3">
+          <div className="flex justify-between items-center">
+            <h3 className="font-bold text-gray-900">Notifications</h3>
+            {notifications.some((n) => !n.isRead) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+                  setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                }}
+                className="text-xs font-bold text-emerald-700 hover:underline"
+              >
+                Mark all as read
+              </button>
+            )}
+          </div>
+          {notifications.length === 0 ? (
+            <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">
+              No notifications yet.
+            </div>
+          ) : (
+            notifications.map((n) => (
+              <div key={n.id} className={`border rounded-2xl p-4 flex justify-between items-center text-sm ${n.isRead ? "bg-white border-gray-200" : "bg-emerald-50 border-emerald-200"}`}>
+                <div>
+                  <div className="font-bold text-gray-900">{n.title}</div>
+                  <div className="text-xs text-gray-600">{n.message}</div>
+                </div>
+                {n.link && (
+                  <Link href={n.link} className="text-xs font-bold text-emerald-700 hover:underline">
+                    View →
+                  </Link>
+                )}
               </div>
             ))
           )}

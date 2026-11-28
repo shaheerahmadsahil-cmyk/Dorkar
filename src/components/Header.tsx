@@ -359,7 +359,7 @@ export function Header() {
                 <Link href="/track-order" onClick={() => setAccountOpen(false)} className="block px-4 py-2 hover:bg-emerald-50 text-gray-700">
                   Track Order
                 </Link>
-                {user.role === "ADMIN" && (
+                {["ADMIN", "SUPER_ADMIN", "MANAGER", "ORDER_MANAGER", "PRODUCT_MANAGER", "SUPPORT_STAFF"].includes(user.role) && (
                   <Link
                     href="/admin"
                     onClick={() => setAccountOpen(false)}

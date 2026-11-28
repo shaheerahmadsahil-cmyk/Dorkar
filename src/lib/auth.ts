@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { Role } from "@prisma/client";
 import { prisma } from "./prisma";
 import crypto from "crypto";
 
@@ -10,10 +11,53 @@ const JWT_SECRET = new TextEncoder().encode(
 export const AUTH_COOKIE = "dorkar_token";
 export const CART_SESSION_COOKIE = "dorkar_cart_session";
 
+export type AdminPermission =
+  | "analytics"
+  | "products"
+  | "orders"
+  | "categories"
+  | "marketing"
+  | "delivery"
+  | "customers"
+  | "couriers"
+  | "payments"
+  | "returns"
+  | "settings"
+  | "users";
+
+const ADMIN_ROLES: Role[] = [
+  Role.ADMIN,
+  Role.SUPER_ADMIN,
+  Role.MANAGER,
+  Role.ORDER_MANAGER,
+  Role.PRODUCT_MANAGER,
+  Role.SUPPORT_STAFF,
+];
+
+const ROLE_PERMISSIONS: Record<string, AdminPermission[] | "*"> = {
+  ADMIN: "*",
+  SUPER_ADMIN: "*",
+  MANAGER: ["analytics", "orders", "products", "categories", "marketing", "delivery", "customers", "couriers", "payments", "returns"],
+  ORDER_MANAGER: ["analytics", "orders", "couriers", "returns", "delivery"],
+  PRODUCT_MANAGER: ["analytics", "products", "categories", "marketing"],
+  SUPPORT_STAFF: ["orders", "customers", "returns"],
+};
+
+export function isAdminRole(role: string | Role): boolean {
+  return ADMIN_ROLES.includes(role as Role);
+}
+
+export function hasPermission(role: string | Role, perm: AdminPermission): boolean {
+  const allowed = ROLE_PERMISSIONS[String(role)];
+  if (!allowed) return false;
+  if (allowed === "*") return true;
+  return allowed.includes(perm);
+}
+
 export interface JwtPayload {
   userId: string;
   email: string;
-  role: "CUSTOMER" | "ADMIN";
+  role: Role;
 }
 
 export async function signToken(payload: JwtPayload): Promise<string> {
@@ -27,10 +71,11 @@ export async function signToken(payload: JwtPayload): Promise<string> {
 export async function verifyToken(token: string): Promise<JwtPayload | null> {
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
+    const role = (payload.role as Role) || Role.CUSTOMER;
     return {
       userId: String(payload.userId),
       email: String(payload.email),
-      role: payload.role === "ADMIN" ? "ADMIN" : "CUSTOMER",
+      role,
     };
   } catch {
     return null;
@@ -71,7 +116,15 @@ export async function requireAuth() {
 
 export async function requireAdmin() {
   const user = await requireAuth();
-  if (user.role !== "ADMIN") {
+  if (!isAdminRole(user.role)) {
+    throw new Error("FORBIDDEN");
+  }
+  return user;
+}
+
+export async function requirePermission(perm: AdminPermission) {
+  const user = await requireAdmin();
+  if (!hasPermission(user.role, perm)) {
     throw new Error("FORBIDDEN");
   }
   return user;

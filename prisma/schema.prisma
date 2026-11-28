@@ -10,6 +10,11 @@ datasource db {
 enum Role {
   CUSTOMER
   ADMIN
+  SUPER_ADMIN
+  MANAGER
+  ORDER_MANAGER
+  PRODUCT_MANAGER
+  SUPPORT_STAFF
 }
 
 enum DiscountType {
@@ -22,7 +27,9 @@ enum PaymentMethod {
   BKASH
   NAGAD
   ROCKET
+  UPAY
   CARD
+  SSLCOMMERZ
 }
 
 enum PaymentStatus {
@@ -43,12 +50,27 @@ enum OrderStatus {
   DELIVERED
   CANCELLED
   RETURNED
+  REFUNDED
 }
 
 enum BannerPlacement {
   HERO
   MID_PROMO
   CATEGORY_STRIP
+}
+
+enum CourierProvider {
+  PATHAO
+  STEADFAST
+  REDX
+}
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PICKED_UP
+  REFUNDED
 }
 
 model User {
@@ -66,11 +88,13 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  addresses     Address[]
-  orders        Order[]
-  reviews       Review[]
-  wishlistItems WishlistItem[]
-  cartItems     CartItem[]
+  addresses      Address[]
+  orders         Order[]
+  reviews        Review[]
+  wishlistItems  WishlistItem[]
+  cartItems      CartItem[]
+  returnRequests ReturnRequest[]
+  notifications  Notification[]
 }
 
 model Address {
@@ -121,39 +145,41 @@ model Brand {
 }
 
 model Product {
-  id               String   @id @default(cuid())
-  name             String
-  nameBn           String?
-  slug             String   @unique
-  sku              String   @unique
-  description      String
-  shortDescription String?
-  specifications   Json     @default("{}")
-  regularPrice     Float
-  discountPrice    Float?
-  discountPercent  Int      @default(0)
-  stock            Int      @default(0)
-  lowStockThreshold Int     @default(10)
-  unit             String   @default("1 pc")
-  images           String[]
-  rating           Float    @default(0)
-  reviewCount      Int      @default(0)
-  soldCount        Int      @default(0)
-  badges           String[] @default([])
-  isFeatured       Boolean  @default(false)
-  isTrending       Boolean  @default(false)
-  isNewArrival     Boolean  @default(false)
-  isBestSeller     Boolean  @default(false)
-  isDailyEssential Boolean  @default(false)
-  isFlashSale      Boolean  @default(false)
-  isActive         Boolean  @default(true)
-  categoryId       String
-  brandId          String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                String   @id @default(cuid())
+  name              String
+  nameBn            String?
+  slug              String   @unique
+  sku               String   @unique
+  barcode           String?  @unique
+  description       String
+  shortDescription  String?
+  specifications    Json     @default("{}")
+  regularPrice      Float
+  discountPrice     Float?
+  discountPercent   Int      @default(0)
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(10)
+  unit              String   @default("1 pc")
+  images            String[]
+  rating            Float    @default(0)
+  reviewCount       Int      @default(0)
+  soldCount         Int      @default(0)
+  badges            String[] @default([])
+  isFeatured        Boolean  @default(false)
+  isTrending        Boolean  @default(false)
+  isNewArrival      Boolean  @default(false)
+  isBestSeller      Boolean  @default(false)
+  isDailyEssential  Boolean  @default(false)
+  isFlashSale       Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  categoryId        String
+  brandId           String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  category      Category       @relation(fields: [categoryId], references: [id])
-  brand         Brand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  category      Category         @relation(fields: [categoryId], references: [id])
+  brand         Brand?           @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  variants      ProductVariant[]
   reviews       Review[]
   cartItems     CartItem[]
   wishlistItems WishlistItem[]
@@ -163,6 +189,21 @@ model Product {
   @@index([brandId])
   @@index([isActive, isFlashSale])
   @@index([isActive, isBestSeller])
+}
+
+model ProductVariant {
+  id            String   @id @default(cuid())
+  productId     String
+  name          String
+  sku           String   @unique
+  barcode       String?
+  price         Float
+  discountPrice Float?
+  stock         Int      @default(0)
+  attributes    Json     @default("{}")
+  createdAt     DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 }
 
 model Review {
@@ -249,9 +290,12 @@ model Order {
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
-  user          User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
-  items         OrderItem[]
-  statusHistory OrderStatusHistory[]
+  user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items               OrderItem[]
+  statusHistory       OrderStatusHistory[]
+  paymentTransactions PaymentTransaction[]
+  courierShipments    CourierShipment[]
+  returnRequests      ReturnRequest[]
 
   @@index([userId])
   @@index([orderNumber])
@@ -262,6 +306,8 @@ model OrderItem {
   id           String  @id @default(cuid())
   orderId      String
   productId    String
+  variantId    String?
+  variantName  String?
   productName  String
   productSku   String
   productImage String?
@@ -282,6 +328,79 @@ model OrderStatusHistory {
   createdAt DateTime    @default(now())
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model PaymentTransaction {
+  id           String        @id @default(cuid())
+  orderId      String
+  gateway      String
+  tranId       String        @unique
+  valId        String?
+  bankTranId   String?
+  amount       Float
+  currency     String        @default("BDT")
+  status       PaymentStatus @default(PENDING_GATEWAY)
+  ipnVerified  Boolean       @default(false)
+  rawResponse  Json?
+  refundRefId  String?
+  refundAmount Float?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model CourierShipment {
+  id             String          @id @default(cuid())
+  orderId        String
+  provider       CourierProvider
+  trackingNumber String          @unique
+  consignmentId  String?
+  status         String          @default("CREATED")
+  deliveryFee    Float           @default(0)
+  codAmount      Float           @default(0)
+  codCollected   Boolean         @default(false)
+  isReturn       Boolean         @default(false)
+  rawPayload     Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model ReturnRequest {
+  id           String       @id @default(cuid())
+  orderId      String
+  userId       String
+  reason       String
+  details      String?
+  status       ReturnStatus @default(REQUESTED)
+  refundAmount Float?
+  adminNote    String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String   @default("ORDER")
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
 }
 
 model FlashSale {
@@ -317,6 +436,7 @@ model DeliveryArea {
   freeDeliveryMin Float   @default(1500)
   minOrderAmount  Float   @default(200)
   estimatedWindow String  @default("Same day / Next day")
+  codAvailable    Boolean @default(true)
   isActive        Boolean @default(true)
 
   @@unique([district, city, area])

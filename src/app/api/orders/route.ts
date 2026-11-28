@@ -30,12 +30,13 @@ export async function GET(req: NextRequest) {
         include: {
           items: true,
           statusHistory: { orderBy: { createdAt: "asc" } },
+          courierShipments: { orderBy: { createdAt: "desc" } },
+          paymentTransactions: { orderBy: { createdAt: "desc" } },
         },
       });
       if (!order) {
         return NextResponse.json({ error: "Order not found." }, { status: 404 });
       }
-      // Allow tracking by exact orderNumber, or if logged in as owner/admin
       return NextResponse.json({ order });
     }
 
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: "asc" } },
+        courierShipments: { orderBy: { createdAt: "desc" } },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -85,7 +87,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
     }
 
-    // Validate stock & compute subtotal
     let subtotal = 0;
     for (const item of cartItems) {
       if (!item.product.isActive) {
@@ -101,7 +102,6 @@ export async function POST(req: NextRequest) {
       subtotal += unitPrice * item.quantity;
     }
 
-    // Validate delivery area & rules
     const areaRule = await prisma.deliveryArea.findUnique({
       where: {
         district_city_area: {
@@ -111,6 +111,13 @@ export async function POST(req: NextRequest) {
         },
       },
     });
+
+    if (areaRule && !areaRule.codAvailable && data.paymentMethod === PaymentMethod.COD) {
+      return NextResponse.json(
+        { error: `Cash on Delivery is not available in ${areaRule.area}. Please select an online payment method.` },
+        { status: 400 }
+      );
+    }
 
     if (areaRule && subtotal < areaRule.minOrderAmount) {
       return NextResponse.json(
@@ -123,7 +130,6 @@ export async function POST(req: NextRequest) {
     const freeDeliveryThreshold = areaRule ? areaRule.freeDeliveryMin : 1500;
     const deliveryCharge = subtotal >= freeDeliveryThreshold ? 0 : baseDeliveryCharge;
 
-    // Validate coupon
     let discountAmount = 0;
     let appliedCouponCode: string | null = null;
     if (data.couponCode && data.couponCode.trim()) {
@@ -153,9 +159,10 @@ export async function POST(req: NextRequest) {
     const totalAmount = Math.max(0, Math.round(subtotal - discountAmount + deliveryCharge));
     const orderNumber = `DRK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    // If online payment selected, verify gateway configuration BEFORE creating order (no fake payment success!)
     let redirectUrl: string | null = null;
     let paymentReference: string | null = null;
+    let gatewayName = "COD";
+
     if (data.paymentMethod !== PaymentMethod.COD) {
       const paymentInit = await initiateOnlinePayment({
         method: data.paymentMethod,
@@ -164,15 +171,17 @@ export async function POST(req: NextRequest) {
         customerName: data.customerName,
         customerPhone: data.customerPhone,
         customerEmail: data.customerEmail,
+        customerAddress: data.deliveryAddress,
+        customerCity: data.city,
       });
       if (!paymentInit.ok) {
         return NextResponse.json({ error: paymentInit.error }, { status: 400 });
       }
       redirectUrl = paymentInit.redirectUrl;
       paymentReference = paymentInit.reference;
+      gatewayName = paymentInit.gateway;
     }
 
-    // Create order, decrement inventory, clear cart atomically
     const order = await prisma.$transaction(async (tx) => {
       for (const item of cartItems) {
         await tx.product.update({
@@ -236,13 +245,37 @@ export async function POST(req: NextRequest) {
               note:
                 data.paymentMethod === PaymentMethod.COD
                   ? "Order placed with Cash on Delivery"
-                  : `Order placed; awaiting ${data.paymentMethod} gateway confirmation`,
+                  : `Order placed; awaiting ${gatewayName} verification`,
               updatedBy: user?.email ?? "Guest",
+            },
+          },
+          paymentTransactions: {
+            create: {
+              gateway: gatewayName,
+              tranId: orderNumber,
+              amount: totalAmount,
+              currency: "BDT",
+              status:
+                data.paymentMethod === PaymentMethod.COD
+                  ? PaymentStatus.UNPAID
+                  : PaymentStatus.PENDING_GATEWAY,
             },
           },
         },
         include: { items: true },
       });
+
+      if (user) {
+        await tx.notification.create({
+          data: {
+            userId: user.id,
+            title: `Order Placed (${orderNumber})`,
+            message: `Your order of ৳${totalAmount} has been received.`,
+            type: "ORDER",
+            link: `/track-order?orderNumber=${orderNumber}`,
+          },
+        });
+      }
 
       await tx.cartItem.deleteMany({
         where: user ? { userId: user.id } : { sessionId: sessionId! },

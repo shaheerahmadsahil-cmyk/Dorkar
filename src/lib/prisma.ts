@@ -7,9 +7,9 @@ const globalForPrisma = globalThis as unknown as {
 function getDatabaseUrl(): string | undefined {
   let url =
     process.env.DATABASE_URL ||
-    process.env.DATABASE_URL_POOLED ||
     process.env.PRISMA_DATABASE_URL ||
-    process.env.POSTGRES_URL;
+    process.env.POSTGRES_URL ||
+    process.env.DATABASE_URL_POOLED;
 
   if (url && url.includes("pooled.") && !url.includes("pgbouncer=true")) {
     url += url.includes("?") ? "&pgbouncer=true" : "?pgbouncer=true";

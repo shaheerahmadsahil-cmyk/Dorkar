@@ -5,6 +5,7 @@ import { StoreProvider } from "@/components/StoreProvider";
 import { Header } from "@/components/Header";
 import { CartDrawer } from "@/components/CartDrawer";
 import { Footer } from "@/components/Footer";
+import { CompareFloatingBar } from "@/components/CompareFloatingBar";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Header />
           <CartDrawer />
           <main className="flex-1">{children}</main>
+          <CompareFloatingBar />
           <Footer />
         </StoreProvider>
       </body>

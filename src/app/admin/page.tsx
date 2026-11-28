@@ -5,16 +5,21 @@ import Link from "next/link";
 import {
   AlertTriangle,
   BarChart3,
+  CreditCard,
   Download,
+  FileText,
   Image as ImageIcon,
   Layers,
   MapPin,
   Package,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Settings,
   ShoppingBag,
   Tag,
   Trash2,
+  Truck,
   Upload,
   Users,
   Zap,
@@ -22,7 +27,18 @@ import {
 import { useStore } from "@/components/StoreProvider";
 import { formatBDT } from "@/lib/format";
 
-type AdminTab = "overview" | "products" | "orders" | "categories" | "marketing" | "delivery" | "customers" | "settings";
+type AdminTab =
+  | "overview"
+  | "products"
+  | "orders"
+  | "couriers"
+  | "payments"
+  | "returns"
+  | "categories"
+  | "marketing"
+  | "delivery"
+  | "customers"
+  | "settings";
 
 const ORDER_STATUSES = [
   "PENDING",
@@ -34,7 +50,10 @@ const ORDER_STATUSES = [
   "DELIVERED",
   "CANCELLED",
   "RETURNED",
+  "REFUNDED",
 ];
+
+const ADMIN_ROLES = ["ADMIN", "SUPER_ADMIN", "MANAGER", "ORDER_MANAGER", "PRODUCT_MANAGER", "SUPPORT_STAFF"];
 
 export default function AdminDashboardPage() {
   const { user, showToast } = useStore();
@@ -44,9 +63,16 @@ export default function AdminDashboardPage() {
   // Analytics
   const [analytics, setAnalytics] = useState<{
     totalSales: number;
+    todaySales: number;
+    monthlySales: number;
     totalOrders: number;
+    pendingOrders: number;
+    deliveredOrders: number;
+    cancelledOrders: number;
     totalCustomers: number;
     totalProducts: number;
+    codReconciliation: { expected: number; collected: number; pending: number; totalParcels: number; returnedParcels: number };
+    topProducts: { id: string; name: string; soldCount: number; stock: number }[];
     lowStockProducts: { id: string; name: string; sku: string; stock: number }[];
     recentOrders: { id: string; orderNumber: string; customerName: string; totalAmount: number; status: string }[];
     revenueChart: { date: string; label: string; revenue: number }[];
@@ -55,6 +81,10 @@ export default function AdminDashboardPage() {
   // Data lists
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [shipments, setShipments] = useState<any[]>([]);
+  const [courierProviders, setCourierProviders] = useState<any[]>([]);
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [returnsList, setReturnsList] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [brands, setBrands] = useState<any[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
@@ -96,7 +126,7 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes] = await Promise.all([
+      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes, crRes, txRes, rtRes] = await Promise.all([
         fetch("/api/admin/analytics"),
         fetch("/api/admin/products"),
         fetch("/api/admin/orders"),
@@ -108,10 +138,20 @@ export default function AdminDashboardPage() {
         fetch("/api/admin/delivery-areas"),
         fetch("/api/admin/customers"),
         fetch("/api/admin/settings"),
+        fetch("/api/admin/couriers"),
+        fetch("/api/admin/payments/refund"),
+        fetch("/api/returns"),
       ]);
       if (anRes.ok) setAnalytics(await anRes.json());
       if (pRes.ok) setProducts((await pRes.json()).products || []);
       if (oRes.ok) setOrders((await oRes.json()).orders || []);
+      if (crRes.ok) {
+        const cd = await crRes.json();
+        setShipments(cd.shipments || []);
+        setCourierProviders(cd.providers || []);
+      }
+      if (txRes.ok) setTransactions((await txRes.json()).transactions || []);
+      if (rtRes.ok) setReturnsList((await rtRes.json()).returns || []);
       if (cRes.ok) {
         const cats = (await cRes.json()).categories || [];
         setCategories(cats);
@@ -130,14 +170,14 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (user?.role === "ADMIN") {
+    if (user && ADMIN_ROLES.includes(user.role)) {
       loadAll();
     } else {
       setLoading(false);
     }
   }, [user, loadAll]);
 
-  if (!user || user.role !== "ADMIN") {
+  if (!user || !ADMIN_ROLES.includes(user.role)) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
         <h1 className="text-2xl font-black text-gray-900">Admin Access Required</h1>
@@ -278,6 +318,9 @@ export default function AdminDashboardPage() {
           { id: "overview", label: "Overview", icon: BarChart3 },
           { id: "products", label: "Products & Bulk", icon: ShoppingBag },
           { id: "orders", label: "Orders", icon: Package },
+          { id: "couriers", label: "Couriers", icon: Truck },
+          { id: "payments", label: "Payments & Refunds", icon: CreditCard },
+          { id: "returns", label: "Returns", icon: RotateCcw },
           { id: "categories", label: "Categories & Brands", icon: Layers },
           { id: "marketing", label: "Banners, Flash & Coupons", icon: Zap },
           { id: "delivery", label: "Delivery Areas", icon: MapPin },
@@ -307,20 +350,28 @@ export default function AdminDashboardPage() {
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white border border-gray-200 rounded-2xl p-5">
-                  <div className="text-xs font-semibold text-gray-500">Total Sales</div>
+                  <div className="text-xs font-semibold text-gray-500">Total Revenue</div>
                   <div className="text-2xl font-black text-emerald-700 mt-1">{formatBDT(analytics.totalSales)}</div>
+                  <div className="text-[11px] text-gray-500 mt-1">Today: {formatBDT(analytics.todaySales)} • Month: {formatBDT(analytics.monthlySales)}</div>
                 </div>
                 <div className="bg-white border border-gray-200 rounded-2xl p-5">
-                  <div className="text-xs font-semibold text-gray-500">Total Orders</div>
+                  <div className="text-xs font-semibold text-gray-500">Orders Breakdown</div>
                   <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalOrders}</div>
+                  <div className="text-[11px] text-gray-500 mt-1">
+                    Pending: {analytics.pendingOrders} • Delivered: {analytics.deliveredOrders} • Cancelled: {analytics.cancelledOrders}
+                  </div>
                 </div>
                 <div className="bg-white border border-gray-200 rounded-2xl p-5">
-                  <div className="text-xs font-semibold text-gray-500">Customers</div>
+                  <div className="text-xs font-semibold text-gray-500">COD Reconciliation</div>
+                  <div className="text-2xl font-black text-orange-600 mt-1">{formatBDT(analytics.codReconciliation?.collected || 0)}</div>
+                  <div className="text-[11px] text-gray-500 mt-1">
+                    Pending COD: {formatBDT(analytics.codReconciliation?.pending || 0)} ({analytics.codReconciliation?.totalParcels || 0} parcels)
+                  </div>
+                </div>
+                <div className="bg-white border border-gray-200 rounded-2xl p-5">
+                  <div className="text-xs font-semibold text-gray-500">Customers &amp; Catalog</div>
                   <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalCustomers}</div>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-2xl p-5">
-                  <div className="text-xs font-semibold text-gray-500">Products</div>
-                  <div className="text-2xl font-black text-gray-900 mt-1">{analytics.totalProducts}</div>
+                  <div className="text-[11px] text-gray-500 mt-1">{analytics.totalProducts} active/listed products</div>
                 </div>
               </div>
 
@@ -499,6 +550,7 @@ export default function AdminDashboardPage() {
                     <th className="px-4 py-3">Total</th>
                     <th className="px-4 py-3">Payment</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -519,6 +571,216 @@ export default function AdminDashboardPage() {
                           className="px-2.5 py-1.5 border border-gray-200 rounded-lg bg-white font-semibold"
                         >
                           {ORDER_STATUSES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 flex items-center gap-2">
+                        <Link
+                          href={`/orders/${encodeURIComponent(o.orderNumber)}/invoice`}
+                          className="text-emerald-700 hover:underline flex items-center gap-1 font-semibold"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> Invoice
+                        </Link>
+                        <select
+                          defaultValue=""
+                          onChange={async (e) => {
+                            const provider = e.target.value;
+                            if (!provider) return;
+                            const res = await fetch("/api/admin/couriers", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ orderId: o.id, provider }),
+                            });
+                            const d = await res.json();
+                            if (!res.ok) showToast(d.error || "Dispatch failed", "error");
+                            else {
+                              showToast(`Dispatched via ${provider}!`);
+                              loadAll();
+                            }
+                            e.target.value = "";
+                          }}
+                          className="px-2 py-1 border border-gray-200 rounded-lg bg-gray-50 text-[11px]"
+                        >
+                          <option value="">Dispatch Courier...</option>
+                          <option value="PATHAO">Pathao</option>
+                          <option value="STEADFAST">Steadfast</option>
+                          <option value="REDX">RedX</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* COURIERS */}
+          {tab === "couriers" && (
+            <div className="space-y-6 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {courierProviders.map((cp) => (
+                  <div key={cp.provider} className="bg-white border border-gray-200 rounded-2xl p-4 space-y-1">
+                    <div className="flex justify-between items-center">
+                      <strong className="text-sm">{cp.label}</strong>
+                      <span className={`px-2 py-0.5 rounded-full font-bold ${cp.configured ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                        {cp.configured ? "Configured" : "Credentials Needed"}
+                      </span>
+                    </div>
+                    <div className="text-gray-500">Env: {cp.requiredEnv.join(", ")}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-gray-50 text-gray-600 uppercase">
+                    <tr>
+                      <th className="p-3">Tracking #</th>
+                      <th className="p-3">Order</th>
+                      <th className="p-3">Courier</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">COD</th>
+                      <th className="p-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {shipments.map((sh) => (
+                      <tr key={sh.id}>
+                        <td className="p-3 font-mono font-bold">{sh.trackingNumber}</td>
+                        <td className="p-3">{sh.order?.orderNumber} ({sh.order?.customerName})</td>
+                        <td className="p-3 font-bold">{sh.provider}</td>
+                        <td className="p-3">{sh.status}</td>
+                        <td className="p-3">{formatBDT(sh.codAmount)} ({sh.codCollected ? "Collected" : "Pending"})</td>
+                        <td className="p-3 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch("/api/admin/couriers", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ shipmentId: sh.id, action: "sync" }),
+                              });
+                              const d = await res.json();
+                              if (!res.ok) showToast(d.error, "error");
+                              else {
+                                showToast("Tracking synced");
+                                loadAll();
+                              }
+                            }}
+                            className="text-emerald-700 font-bold flex items-center gap-1"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" /> Sync
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await fetch("/api/admin/couriers", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ shipmentId: sh.id, codCollected: !sh.codCollected }),
+                              });
+                              loadAll();
+                            }}
+                            className="text-orange-600 font-bold"
+                          >
+                            Toggle COD
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* PAYMENTS & REFUNDS */}
+          {tab === "payments" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-gray-50 text-gray-600 uppercase">
+                  <tr>
+                    <th className="p-3">Tran ID</th>
+                    <th className="p-3">Order</th>
+                    <th className="p-3">Gateway</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">IPN</th>
+                    <th className="p-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {transactions.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="p-3 font-mono font-bold">{tx.tranId}</td>
+                      <td className="p-3">{tx.order?.customerName}</td>
+                      <td className="p-3">{tx.gateway}</td>
+                      <td className="p-3 font-bold">{formatBDT(tx.amount)}</td>
+                      <td className="p-3">{tx.status}</td>
+                      <td className="p-3">{tx.ipnVerified ? "Verified" : "—"}</td>
+                      <td className="p-3">
+                        {tx.status === "PAID" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch("/api/admin/payments/refund", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ transactionId: tx.id, refundAmount: tx.amount, reason: "Admin refund" }),
+                              });
+                              const d = await res.json();
+                              if (!res.ok) showToast(d.error, "error");
+                              else {
+                                showToast("Refunded!");
+                                loadAll();
+                              }
+                            }}
+                            className="text-red-600 font-bold hover:underline"
+                          >
+                            Issue Refund
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* RETURNS */}
+          {tab === "returns" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-gray-50 text-gray-600 uppercase">
+                  <tr>
+                    <th className="p-3">Order</th>
+                    <th className="p-3">Customer</th>
+                    <th className="p-3">Reason</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {returnsList.map((rt) => (
+                    <tr key={rt.id}>
+                      <td className="p-3 font-bold">{rt.order?.orderNumber}</td>
+                      <td className="p-3">{rt.user?.name} ({rt.user?.email})</td>
+                      <td className="p-3">{rt.reason}</td>
+                      <td className="p-3">
+                        <select
+                          value={rt.status}
+                          onChange={async (e) => {
+                            await fetch("/api/returns", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: rt.id, status: e.target.value }),
+                            });
+                            showToast("Return updated");
+                            loadAll();
+                          }}
+                          className="px-2 py-1 border rounded-lg bg-white font-semibold"
+                        >
+                          {["REQUESTED", "APPROVED", "REJECTED", "PICKED_UP", "REFUNDED"].map((s) => (
                             <option key={s} value={s}>{s}</option>
                           ))}
                         </select>

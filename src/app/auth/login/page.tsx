@@ -41,7 +41,7 @@ export default function AuthLoginPage() {
         await refreshUser();
         await refreshCart();
         showToast(`Welcome back, ${data.user.name}!`);
-        router.push(data.user.role === "ADMIN" ? "/admin" : "/account");
+        router.push(data.user.role !== "CUSTOMER" ? "/admin" : "/account");
       }
     } finally {
       setLoading(false);

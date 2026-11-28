@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Minus, Plus, ShoppingCart, Star, Zap } from "lucide-react";
+import { Heart, Minus, Plus, Scale, ShoppingCart, Star, Zap } from "lucide-react";
 import { useStore } from "./StoreProvider";
 import { formatBDT } from "@/lib/format";
 
@@ -27,11 +27,12 @@ export interface ProductCardData {
 
 export function ProductCard({ product }: { product: ProductCardData }) {
   const router = useRouter();
-  const { addToCart, toggleWishlist, wishlistIds } = useStore();
+  const { addToCart, toggleWishlist, wishlistIds, toggleCompare, compareList } = useStore();
   const [qty, setQty] = useState(1);
   const [adding, setAdding] = useState(false);
 
   const isWishlisted = wishlistIds.includes(product.id);
+  const isCompared = compareList.some((c) => c.id === product.id);
   const effectivePrice = product.discountPrice ?? product.regularPrice;
   const isOutOfStock = product.stock <= 0;
 
@@ -87,18 +88,31 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           )}
         </div>
 
-        {/* Wishlist button */}
-        <button
-          onClick={() => toggleWishlist(product.id)}
-          aria-label="Toggle wishlist"
-          className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center border shadow-sm transition-colors ${
-            isWishlisted
-              ? "bg-red-50 border-red-200 text-red-500"
-              : "bg-white/90 border-gray-200 text-gray-500 hover:text-red-500"
-          }`}
-        >
-          <Heart className={`w-4 h-4 ${isWishlisted ? "fill-red-500" : ""}`} />
-        </button>
+        {/* Wishlist & Compare buttons */}
+        <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5">
+          <button
+            onClick={() => toggleWishlist(product.id)}
+            aria-label="Toggle wishlist"
+            className={`w-8 h-8 rounded-full flex items-center justify-center border shadow-sm transition-colors ${
+              isWishlisted
+                ? "bg-red-50 border-red-200 text-red-500"
+                : "bg-white/90 border-gray-200 text-gray-500 hover:text-red-500"
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isWishlisted ? "fill-red-500" : ""}`} />
+          </button>
+          <button
+            onClick={() => toggleCompare(product)}
+            aria-label="Compare product"
+            className={`w-8 h-8 rounded-full flex items-center justify-center border shadow-sm transition-colors ${
+              isCompared
+                ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                : "bg-white/90 border-gray-200 text-gray-500 hover:text-emerald-700"
+            }`}
+          >
+            <Scale className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Info */}

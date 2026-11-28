@@ -2,7 +2,8 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Package, Search, Truck } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, FileText, Package, Search, Truck } from "lucide-react";
 import { formatBDT } from "@/lib/format";
 
 const ORDER_STEPS = [
@@ -119,13 +120,19 @@ function TrackOrderInner() {
               <div className="text-xs text-gray-500">Order Number</div>
               <div className="text-xl font-black text-gray-900">{order.orderNumber}</div>
             </div>
-            <div className="text-right">
+            <div className="text-right space-y-1">
               <span className="inline-block bg-emerald-100 text-emerald-800 font-bold text-xs px-3 py-1 rounded-full">
                 {order.status.replace(/_/g, " ")}
               </span>
-              <div className="text-xs text-gray-500 mt-1">
+              <div className="text-xs text-gray-500">
                 Payment: {order.paymentMethod} ({order.paymentStatus})
               </div>
+              <Link
+                href={`/orders/${order.orderNumber}/invoice`}
+                className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+              >
+                <FileText className="w-3.5 h-3.5" /> Printable Invoice
+              </Link>
             </div>
           </div>
 
