@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { CheckCircle2, Star, Store as StoreIcon, ArrowRight } from "lucide-react";
+import { CheckCircle2, Star, Store as StoreIcon, ArrowRight, Quote } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { ProductCard, ProductCardData } from "@/components/ProductCard";
 import { FlashSaleCountdown, HeroSlider, RecentlyViewedSection } from "@/components/HomeClientWidgets";
@@ -12,26 +12,26 @@ function ProductSection({
   subtitle,
   href,
   products,
-  accent = "emerald",
+  accent = "green",
 }: {
   title: string;
   subtitle?: string;
   href: string;
   products: ProductCardData[];
-  accent?: "emerald" | "orange";
+  accent?: "green" | "orange";
 }) {
   if (products.length === 0) return null;
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-black text-[#1E293B] tracking-tight">{title}</h2>
+          <h2 className="text-xl sm:text-2xl font-black text-[#212326] tracking-tight">{title}</h2>
           {subtitle && <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{subtitle}</p>}
         </div>
         <Link
           href={href}
           className={`text-xs sm:text-sm font-bold inline-flex items-center gap-1 hover:underline ${
-            accent === "orange" ? "text-orange-600" : "text-[#16A34A]"
+            accent === "orange" ? "text-[#d97706]" : "text-[#004C3F]"
           }`}
         >
           View All <ArrowRight className="w-4 h-4" />
@@ -47,7 +47,7 @@ function ProductSection({
 }
 
 export default async function HomePage() {
-  const [heroBanners, midBanners, categories, flashSale, allProducts, featuredStores] = await Promise.all([
+  const [heroBanners, midBanners, categories, flashSale, allProducts, featuredStores, latestReviews] = await Promise.all([
     prisma.banner.findMany({
       where: { isActive: true, placement: "HERO" },
       orderBy: { sortOrder: "asc" },
@@ -80,6 +80,15 @@ export default async function HomePage() {
       orderBy: [{ isFeatured: "desc" }, { rating: "desc" }],
       take: 6,
     }),
+    prisma.review.findMany({
+      where: { rating: { gte: 4 } },
+      include: {
+        user: { select: { name: true } },
+        product: { select: { name: true, slug: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+    }),
   ]);
 
   const byCat = (slugs: string[]) =>
@@ -92,45 +101,39 @@ export default async function HomePage() {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .slice(0, 5);
   const dailyEssentials = allProducts.filter((p) => p.isDailyEssential).slice(0, 5);
-  const fruitsVeg = byCat(["fruits-vegetables"]);
-  const meatFish = byCat(["fish-meat"]);
-  const dairyEggs = byCat(["milk-dairy-eggs"]);
-  const snacksBev = byCat(["snacks-chocolates", "drinks-beverages", "bakery-biscuits"]);
-  const household = byCat(["cleaning-supplies", "home-kitchen"]);
-  const beautyPersonal = byCat(["health-beauty", "personal-care"]);
-  const babyCare = byCat(["baby-food-care"]);
-  const electronicsLifestyle = byCat(["electronics", "fashion-lifestyle", "stationery", "pet-care"]);
+  const fashionLifestyle = byCat(["fashion-lifestyle", "home-kitchen", "health-beauty", "personal-care"]);
+  const electronics = byCat(["electronics", "stationery"]);
   const recommended = allProducts.filter((p) => p.isFeatured || p.rating >= 4.7).slice(0, 5);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6 space-y-12">
-      {/* Hero Carousel + Free Store Builder Promo */}
+      {/* 1. Large Hero Banner + Shopify-style Store Promo Card */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-8">
           <HeroSlider banners={heroBanners} />
         </div>
-        <div className="lg:col-span-4 bg-gradient-to-br from-[#166534] to-[#16A34A] text-white rounded-3xl p-6 sm:p-7 flex flex-col justify-between shadow-md border border-green-700">
+        <div className="lg:col-span-4 bg-[#004C3F] text-white rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-md border border-[#95BF47]/30">
           <div className="space-y-3">
-            <span className="inline-block bg-orange-500 text-white text-[11px] font-black px-3 py-1 rounded-full uppercase tracking-wide">
-              100% Free Online Shop
+            <span className="inline-block bg-[#95BF47] text-[#131921] text-[11px] font-black px-3 py-1 rounded-full uppercase tracking-wide">
+              Free Store Builder
             </span>
-            <h2 className="text-2xl font-black leading-snug">
-              Sell Your Products on দরকার (DORKAR)
+            <h2 className="text-2xl font-black leading-snug tracking-tight">
+              Your Business. Your Store. Your Dorkar.
             </h2>
-            <p className="text-xs sm:text-sm text-green-100 leading-relaxed">
-              Launch your own Bangladeshi online store in 2 minutes. Zero monthly fees, built-in courier &amp; bKash/COD support.
+            <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
+              Create your own free online shop, upload products, and start selling across Bangladesh.
             </p>
           </div>
           <div className="pt-5 flex flex-wrap gap-2.5">
             <Link
               href="/sell"
-              className="flex-1 text-center bg-white text-[#166534] hover:bg-orange-500 hover:text-white font-extrabold text-xs sm:text-sm px-4 py-3 rounded-xl shadow transition-colors"
+              className="flex-1 text-center bg-[#FF9900] hover:bg-[#e68a00] text-[#131921] font-black text-xs sm:text-sm px-4 py-3 rounded-xl shadow transition-colors"
             >
-              Open Free Store →
+              Open Your Free Store
             </Link>
             <Link
               href="/stores"
-              className="text-center bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm px-4 py-3 rounded-xl transition-colors"
+              className="text-center bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm px-4 py-3 rounded-xl transition-colors"
             >
               Explore Shops
             </Link>
@@ -138,15 +141,15 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Featured Categories */}
+      {/* 2. Featured Categories */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-xl sm:text-2xl font-black text-[#1E293B]">Featured Categories</h2>
-            <p className="text-xs text-slate-500">Fresh groceries &amp; daily marketplace essentials</p>
+            <h2 className="text-xl sm:text-2xl font-black text-[#212326]">Featured Categories</h2>
+            <p className="text-xs text-slate-500">Fresh groceries &amp; marketplace departments</p>
           </div>
-          <Link href="/products" className="text-xs sm:text-sm font-bold text-[#16A34A] hover:underline">
-            View All Categories ({categories.length}) →
+          <Link href="/products" className="text-xs sm:text-sm font-bold text-[#004C3F] hover:underline">
+            View All ({categories.length}) →
           </Link>
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 gap-3">
@@ -154,12 +157,12 @@ export default async function HomePage() {
             <Link
               key={cat.id}
               href={`/categories/${cat.slug}`}
-              className="group bg-white border border-slate-200 hover:border-[#16A34A] hover:shadow-md hover:-translate-y-0.5 rounded-2xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-2"
+              className="group bg-white border border-slate-200 hover:border-[#004C3F] hover:shadow-md hover:-translate-y-0.5 rounded-2xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-2"
             >
-              <div className="w-12 h-12 rounded-2xl bg-green-50 group-hover:bg-green-100 flex items-center justify-center text-2xl transition-colors">
+              <div className="w-12 h-12 rounded-2xl bg-[#F6F6F7] group-hover:bg-[#95BF47]/20 flex items-center justify-center text-2xl transition-colors">
                 {cat.icon || "🛒"}
               </div>
-              <span className="text-xs font-bold text-[#1E293B] group-hover:text-[#16A34A] line-clamp-2">
+              <span className="text-xs font-bold text-[#212326] group-hover:text-[#004C3F] line-clamp-2">
                 {cat.name}
               </span>
               <span className="text-[10px] text-slate-400 line-clamp-1">{cat.nameBn}</span>
@@ -168,26 +171,26 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Flash Sale Section with Countdown */}
+      {/* 3. Today's Deals / Flash Sale */}
       {flashSaleProducts.length > 0 && (
-        <section className="bg-gradient-to-br from-orange-50 via-white to-amber-50 border border-orange-200 rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        <section className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="bg-orange-500 text-white text-xs font-black px-2.5 py-1 rounded-full uppercase">
-                  ⚡ Flash Sale
+                <span className="bg-[#FF9900] text-[#131921] text-xs font-black px-3 py-1 rounded-full uppercase">
+                  ⚡ Today&apos;s Deals
                 </span>
-                <h2 className="text-xl sm:text-2xl font-black text-[#1E293B]">
-                  {flashSale?.title || "DORKAR Flash Deals"}
+                <h2 className="text-xl sm:text-2xl font-black text-[#212326]">
+                  {flashSale?.title || "Flash Sale"}
                 </h2>
               </div>
-              <p className="text-xs text-slate-600 mt-1">
-                {flashSale?.subtitle || "Limited-time offers on top groceries & essentials"}
+              <p className="text-xs text-slate-500 mt-1">
+                {flashSale?.subtitle || "Limited-time offers across top groceries & essentials"}
               </p>
             </div>
             <div className="flex items-center gap-4">
               {flashSale && <FlashSaleCountdown endsAtIso={flashSale.endsAt.toISOString()} />}
-              <Link href="/products?flashSale=true" className="text-sm font-bold text-orange-600 hover:underline">
+              <Link href="/products?flashSale=true" className="text-sm font-bold text-[#004C3F] hover:underline">
                 View All →
               </Link>
             </div>
@@ -200,29 +203,37 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* Featured Multi-Vendor Stores */}
+      {/* 4. Best Sellers */}
+      <ProductSection
+        title="Best Sellers"
+        subtitle="Most popular products loved by Bangladeshi families"
+        href="/products?section=best-sellers"
+        products={bestSellers}
+      />
+
+      {/* 5. Featured Seller Stores (Shopify-inspired Storefront Cards) */}
       {featuredStores.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-3">
             <div>
-              <h2 className="text-xl sm:text-2xl font-black text-[#1E293B] flex items-center gap-2">
-                <StoreIcon className="w-6 h-6 text-[#16A34A]" /> Featured Marketplace Stores
+              <h2 className="text-xl sm:text-2xl font-black text-[#212326] flex items-center gap-2">
+                <StoreIcon className="w-6 h-6 text-[#004C3F]" /> Featured Seller Stores
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Shop directly from verified Bangladeshi sellers across the country
+                Shop directly from verified Bangladeshi stores across the country
               </p>
             </div>
-            <Link href="/stores" className="text-xs sm:text-sm font-bold text-[#16A34A] hover:underline">
+            <Link href="/stores" className="text-xs sm:text-sm font-bold text-[#004C3F] hover:underline">
               Explore All Shops →
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {featuredStores.map((st) => (
               <div
                 key={st.id}
-                className="group bg-white border border-slate-200 hover:border-[#16A34A] rounded-2xl overflow-hidden shadow-sm hover:shadow-lg transition-all flex flex-col"
+                className="group bg-white border border-slate-200 hover:border-[#004C3F] rounded-2xl overflow-hidden shadow-sm hover:shadow-lg transition-all flex flex-col"
               >
-                <div className="h-24 bg-[#166534] relative overflow-hidden">
+                <div className="h-24 bg-[#004C3F] relative overflow-hidden">
                   {st.bannerUrl && (
                     <img
                       src={st.bannerUrl}
@@ -231,30 +242,30 @@ export default async function HomePage() {
                     />
                   )}
                 </div>
-                <div className="p-4 pt-0 flex-1 flex flex-col">
-                  <div className="-mt-7 mb-2 flex items-end justify-between">
+                <div className="p-5 pt-0 flex-1 flex flex-col">
+                  <div className="-mt-7 mb-2.5 flex items-end justify-between">
                     <img
                       src={st.logoUrl || "/images/products/dorkar-cotton-kitchen-towel-set.svg"}
                       alt={st.name}
                       className="w-14 h-14 rounded-xl border-2 border-white bg-white object-contain shadow"
                     />
-                    <span className="bg-green-50 text-[#166534] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                    <span className="bg-[#F6F6F7] text-[#004C3F] text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-slate-200">
                       {st._count.products} Products
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <h3 className="font-extrabold text-base text-[#1E293B] truncate">{st.name}</h3>
-                    {st.isVerified && <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />}
+                    <h3 className="font-extrabold text-base text-[#212326] truncate">{st.name}</h3>
+                    {st.isVerified && <CheckCircle2 className="w-4 h-4 text-[#004C3F] shrink-0" />}
                   </div>
                   <div className="flex items-center justify-between text-xs text-slate-500 mt-1">
                     <span>{st.businessCategory}</span>
-                    <span className="flex items-center gap-1 font-bold text-slate-800">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /> {st.rating.toFixed(1)}
+                    <span className="flex items-center gap-1 font-bold text-[#212326]">
+                      <Star className="w-3.5 h-3.5 fill-[#FF9900] text-[#FF9900]" /> {st.rating.toFixed(1)}
                     </span>
                   </div>
                   <Link
                     href={`/store/${st.slug}`}
-                    className="mt-4 w-full text-center bg-[#16A34A] hover:bg-[#166534] text-white font-bold text-xs py-2.5 rounded-xl transition-colors"
+                    className="mt-4 w-full text-center bg-[#004C3F] hover:bg-[#003b31] text-white font-bold text-xs py-2.5 rounded-xl transition-colors"
                   >
                     Visit Store →
                   </Link>
@@ -265,42 +276,58 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* Best Sellers */}
+      {/* 6. New Arrivals */}
       <ProductSection
-        title="Best Selling Products"
-        subtitle="Most popular products loved by Bangladeshi families"
-        href="/products?section=best-sellers"
-        products={bestSellers}
+        title="New Arrivals"
+        subtitle="Freshly stocked items across DORKAR sellers"
+        href="/products?sort=newest"
+        products={newArrivals}
       />
 
-      {/* Special Offers Banner */}
+      {/* 7. Grocery & Daily Essentials */}
+      <ProductSection
+        title="Grocery & Daily Essentials"
+        subtitle="Rice, oil, atta, dal, spices & everyday household staples"
+        href="/products?section=daily-essentials"
+        products={dailyEssentials}
+      />
+
+      {/* Mid Promo Banner */}
       {midBanners[0] && (
-        <section className="rounded-3xl overflow-hidden border border-green-700 bg-gradient-to-r from-[#166534] to-[#16A34A] text-white p-6 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md">
+        <section className="rounded-3xl overflow-hidden bg-[#232F3E] text-white p-6 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md">
           <div className="space-y-2 max-w-xl">
-            <span className="inline-block bg-orange-500 text-white text-xs font-bold px-3 py-1 rounded-full">
+            <span className="inline-block bg-[#FF9900] text-[#131921] text-xs font-black px-3 py-1 rounded-full">
               {midBanners[0].titleBn || "Special Offer"}
             </span>
             <h2 className="text-2xl sm:text-3xl font-black">{midBanners[0].title}</h2>
-            <p className="text-sm text-green-100">{midBanners[0].subtitle}</p>
+            <p className="text-sm text-slate-300">{midBanners[0].subtitle}</p>
           </div>
           <Link
             href={midBanners[0].ctaLink}
-            className="bg-white text-[#166534] hover:bg-orange-500 hover:text-white font-extrabold px-6 py-3 rounded-xl text-sm shadow transition-colors shrink-0"
+            className="bg-[#FF9900] hover:bg-[#e68a00] text-[#131921] font-black px-6 py-3 rounded-xl text-sm shadow transition-colors shrink-0"
           >
             {midBanners[0].ctaText} →
           </Link>
         </section>
       )}
 
-      {/* Popular Grocery Products */}
+      {/* 8. Fashion & Lifestyle */}
       <ProductSection
-        title="Popular Grocery Products"
-        subtitle="Rice, oil, atta, dal, spices & everyday staples"
-        href="/products?section=daily-essentials"
-        products={dailyEssentials}
+        title="Fashion & Lifestyle"
+        subtitle="Home textiles, beauty, personal care & kitchenware"
+        href="/categories/fashion-lifestyle"
+        products={fashionLifestyle}
       />
 
-      {/* Trending Products */}
+      {/* 9. Electronics */}
+      <ProductSection
+        title="Electronics & Appliances"
+        subtitle="Kitchen appliances, stationery & everyday tech"
+        href="/categories/electronics"
+        products={electronics}
+      />
+
+      {/* 10. Trending Products */}
       <ProductSection
         title="Trending Products"
         subtitle="Fast-moving deals across DORKAR today"
@@ -309,44 +336,54 @@ export default async function HomePage() {
         accent="orange"
       />
 
-      {/* New Arrivals */}
-      <ProductSection
-        title="New Arrivals"
-        subtitle="Freshly stocked items in our marketplace"
-        href="/products?sort=newest"
-        products={newArrivals}
-      />
-
-      {/* Category Spotlights */}
-      <ProductSection title="Fruits & Vegetables" href="/categories/fruits-vegetables" products={fruitsVeg} />
-      <ProductSection title="Meat & Fish" href="/categories/fish-meat" products={meatFish} />
-      <ProductSection title="Dairy & Eggs" href="/categories/milk-dairy-eggs" products={dairyEggs} />
-      <ProductSection title="Snacks & Beverages" href="/categories/snacks-chocolates" products={snacksBev} />
-      <ProductSection title="Household Essentials" href="/categories/cleaning-supplies" products={household} />
-      <ProductSection title="Beauty & Personal Care" href="/categories/health-beauty" products={beautyPersonal} />
-      <ProductSection title="Baby Care" href="/categories/baby-food-care" products={babyCare} />
-      <ProductSection title="Electronics & Lifestyle" href="/categories/electronics" products={electronicsLifestyle} />
-
-      {/* Open Your Free Store Promotional Section */}
-      <section className="bg-white border-2 border-[#16A34A]/20 rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
-        <div className="space-y-2 max-w-2xl">
-          <span className="inline-block bg-green-100 text-[#166534] text-xs font-black px-3 py-1 rounded-full uppercase">
-            For Bangladeshi Shop Owners &amp; Entrepreneurs
+      {/* 11. Shopify-Style Free Store Promotion */}
+      <section className="bg-[#004C3F] text-white rounded-3xl p-8 sm:p-12 flex flex-col md:flex-row items-center justify-between gap-8 shadow-lg border border-[#95BF47]/30">
+        <div className="space-y-3 max-w-2xl">
+          <span className="inline-block bg-[#95BF47] text-[#131921] text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider">
+            Start Selling on Dorkar
           </span>
-          <h2 className="text-2xl sm:text-3xl font-black text-[#1E293B]">
-            Open Your Free Store on দরকার (DORKAR) Today
+          <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+            Your Business. Your Store. Your Dorkar.
           </h2>
-          <p className="text-sm text-slate-600">
-            Get your own customizable storefront URL, upload unlimited products, chat directly with customers, and manage orders &amp; payouts — with zero monthly subscription fees.
+          <p className="text-sm sm:text-base text-emerald-100 leading-relaxed">
+            Create your own free online shop, upload products, and start selling across Bangladesh.
           </p>
         </div>
         <Link
           href="/sell"
-          className="bg-[#16A34A] hover:bg-[#166534] text-white font-black px-7 py-3.5 rounded-xl text-sm shadow-md transition-colors shrink-0"
+          className="bg-[#FF9900] hover:bg-[#e68a00] text-[#131921] font-black px-8 py-4 rounded-xl text-sm shadow-lg transition-colors shrink-0"
         >
-          Start Selling Free →
+          Open Your Free Store →
         </Link>
       </section>
+
+      {/* 12. Customer Reviews */}
+      {latestReviews.length > 0 && (
+        <section className="space-y-4">
+          <div className="border-b border-slate-200 pb-3">
+            <h2 className="text-xl sm:text-2xl font-black text-[#212326]">Verified Customer Reviews</h2>
+            <p className="text-xs sm:text-sm text-slate-500">What shoppers across Bangladesh say about DORKAR</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {latestReviews.map((rev) => (
+              <div key={rev.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div className="text-[#FF9900] text-sm font-bold">{"★".repeat(rev.rating)}</div>
+                  <Quote className="w-4 h-4 text-slate-300" />
+                </div>
+                {rev.title && <div className="font-bold text-sm text-[#212326]">{rev.title}</div>}
+                <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">{rev.comment}</p>
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-[#212326]">{rev.user.name}</span>
+                  <Link href={`/products/${rev.product.slug}`} className="text-[#004C3F] font-semibold hover:underline truncate max-w-[150px]">
+                    {rev.product.name}
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recently Viewed & Recommended */}
       <RecentlyViewedSection />

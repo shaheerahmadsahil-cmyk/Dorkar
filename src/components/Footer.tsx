@@ -31,9 +31,9 @@ export function Footer() {
   };
 
   return (
-    <footer className="bg-gray-900 text-gray-300 mt-16">
+    <footer className="bg-[#131921] text-slate-300 mt-16">
       {/* Trust Highlights */}
-      <div className="bg-emerald-800 text-white py-6">
+      <div className="bg-[#004C3F] text-white py-6">
         <div className="max-w-7xl mx-auto px-4 grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="flex items-center gap-3">
             <Truck className="w-8 h-8 text-orange-400 shrink-0" />

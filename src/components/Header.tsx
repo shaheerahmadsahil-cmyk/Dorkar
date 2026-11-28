@@ -55,6 +55,7 @@ export function Header() {
 
   // Search state
   const [query, setQuery] = useState("");
+  const [searchCat, setSearchCat] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [suggestions, setSuggestions] = useState<SearchSuggestions | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -101,19 +102,22 @@ export function Header() {
     setRecentSearches(nextRecent);
     localStorage.setItem("dorkar_recent_searches", JSON.stringify(nextRecent));
     setSearchFocused(false);
-    router.push(`/products?q=${encodeURIComponent(clean)}`);
+    const params = new URLSearchParams();
+    params.set("q", clean);
+    if (searchCat) params.set("category", searchCat);
+    router.push(`/products?${params.toString()}`);
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
+    <header className="sticky top-0 z-40 bg-[#131921] text-white shadow-md">
       {/* Top announcement & delivery bar */}
-      <div className="bg-emerald-800 text-white text-xs py-1.5 px-4">
+      <div className="bg-[#004C3F] text-white text-xs py-1.5 px-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="bg-orange-500 text-white font-bold px-2 py-0.5 rounded text-[10px] uppercase">Offer</span>
+            <span className="bg-[#FF9900] text-[#131921] font-black px-2 py-0.5 rounded text-[10px] uppercase">Offer</span>
             <span>
               Free delivery on orders over ৳{selectedArea.freeDeliveryMin.toLocaleString()} in {selectedArea.area} • Use{" "}
-              <strong className="text-amber-300">DORKAR10</strong> for 10% OFF
+              <strong className="text-[#95BF47]">DORKAR10</strong> for 10% OFF
             </span>
           </div>
           <div className="hidden sm:flex items-center gap-4 text-emerald-100">
@@ -125,13 +129,13 @@ export function Header() {
         </div>
       </div>
 
-      {/* Main Header */}
-      <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3 lg:gap-5">
+      {/* Main Amazon-Dark Header */}
+      <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center gap-3 lg:gap-4">
         {/* Mobile menu trigger */}
         <button
           type="button"
           onClick={() => setMobileMenuOpen((v) => !v)}
-          className="lg:hidden p-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          className="lg:hidden p-2 rounded-lg border border-slate-700 text-white hover:bg-[#232F3E]"
           aria-label="Toggle Menu"
         >
           {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -139,15 +143,15 @@ export function Header() {
 
         {/* Brand Logo */}
         <Link href="/" className="flex items-center gap-2.5 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-700 flex items-center justify-center shadow-sm border border-emerald-500">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#004C3F] to-[#166534] flex items-center justify-center shadow-sm border border-[#95BF47]/50">
             <span className="text-white font-black text-lg leading-none">দ</span>
           </div>
           <div className="leading-tight">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-black tracking-tight text-emerald-700">দরকার</span>
-              <span className="text-xs font-extrabold tracking-widest text-orange-500 uppercase">DORKAR</span>
+              <span className="text-xl font-black tracking-tight text-white">দরকার</span>
+              <span className="text-xs font-extrabold tracking-widest text-[#FF9900] uppercase">DORKAR</span>
             </div>
-            <p className="text-[10px] text-gray-500 font-medium hidden sm:block">Bangladesh Superstore</p>
+            <p className="text-[10px] text-slate-300 font-medium hidden sm:block">Bangladesh Marketplace</p>
           </div>
         </Link>
 
@@ -155,47 +159,58 @@ export function Header() {
         <button
           type="button"
           onClick={() => setLocationModalOpen(true)}
-          className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 hover:border-emerald-400 bg-gray-50/70 text-left shrink-0 transition-colors"
+          className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-700 hover:border-[#FF9900] bg-[#232F3E] text-left shrink-0 transition-colors"
         >
-          <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
+          <MapPin className="w-4 h-4 text-[#FF9900] shrink-0" />
           <div className="leading-tight">
-            <div className="text-[10px] text-gray-500">Deliver to</div>
-            <div className="text-xs font-bold text-gray-800 max-w-[120px] truncate">
+            <div className="text-[10px] text-slate-300">Deliver to</div>
+            <div className="text-xs font-bold text-white max-w-[120px] truncate">
               {selectedArea.area}, {selectedArea.district}
             </div>
           </div>
-          <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
         </button>
 
-        {/* Amazon-style Search Bar */}
+        {/* Amazon-style Search Bar with Category Selector */}
         <div ref={searchRef} className="relative flex-1 max-w-2xl">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               executeSearch(query);
             }}
-            className="flex items-center border-2 border-emerald-600 rounded-xl overflow-hidden bg-white focus-within:ring-2 focus-within:ring-emerald-200"
+            className="flex items-center rounded-xl overflow-hidden bg-white ring-2 ring-transparent focus-within:ring-[#FF9900]"
           >
+            <select
+              value={searchCat}
+              onChange={(e) => setSearchCat(e.target.value)}
+              aria-label="Search category"
+              className="hidden sm:block bg-slate-100 text-[#212326] text-xs font-semibold px-2.5 py-2.5 border-r border-slate-200 max-w-[130px] truncate focus:outline-none"
+            >
+              <option value="">All</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.slug}>{c.name}</option>
+              ))}
+            </select>
             <input
               type="text"
               value={query}
               onFocus={() => setSearchFocused(true)}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search rice, oil, hilsa fish, baby care, brands..."
-              className="w-full px-3.5 py-2 text-sm text-gray-900 placeholder-gray-400 focus:outline-none"
+              placeholder="Search products, brands, or Dorkar shops..."
+              className="w-full px-3.5 py-2 text-sm text-[#212326] placeholder-slate-400 focus:outline-none"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="px-2 text-gray-400 hover:text-gray-600"
+                className="px-2 text-slate-400 hover:text-slate-600"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
             <button
               type="submit"
-              className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2.5 flex items-center justify-center transition-colors"
+              className="bg-[#FF9900] hover:bg-[#e68a00] text-[#131921] px-4 py-2.5 flex items-center justify-center transition-colors font-bold"
               aria-label="Search"
             >
               <Search className="w-4 h-4" />
@@ -325,21 +340,21 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setAccountOpen((v) => !v)}
-                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl hover:bg-gray-100 text-gray-700"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-[#232F3E] text-white"
               >
-                <User className="w-5 h-5 text-emerald-700" />
+                <User className="w-5 h-5 text-[#95BF47]" />
                 <div className="hidden sm:block text-left leading-tight">
-                  <div className="text-[10px] text-gray-500">Hello,</div>
-                  <div className="text-xs font-bold text-gray-900 max-w-[90px] truncate">{user.name}</div>
+                  <div className="text-[10px] text-slate-300">Hello,</div>
+                  <div className="text-xs font-bold text-white max-w-[90px] truncate">{user.name}</div>
                 </div>
-                <ChevronDown className="w-3.5 h-3.5 text-gray-400 hidden sm:block" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
               </button>
             ) : (
               <Link
                 href="/auth/login"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:border-emerald-500 text-xs font-semibold text-gray-800"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 hover:border-[#FF9900] text-xs font-semibold text-white"
               >
-                <User className="w-4 h-4 text-emerald-700" />
+                <User className="w-4 h-4 text-[#FF9900]" />
                 <span className="hidden sm:inline">Sign In</span>
               </Link>
             )}
@@ -394,12 +409,12 @@ export function Header() {
           {/* Wishlist */}
           <Link
             href="/account?tab=wishlist"
-            className="relative p-2 rounded-xl hover:bg-gray-100 text-gray-700"
+            className="relative p-2 rounded-xl hover:bg-[#232F3E] text-white"
             aria-label="Wishlist"
           >
             <Heart className="w-5 h-5" />
             {wishlistIds.length > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 bg-orange-500 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+              <span className="absolute -top-0.5 -right-0.5 bg-[#FF9900] text-[#131921] text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
                 {wishlistIds.length}
               </span>
             )}
@@ -409,11 +424,11 @@ export function Header() {
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl transition-colors shadow-sm"
+            className="flex items-center gap-2 bg-[#004C3F] hover:bg-[#003b31] text-white px-3.5 py-2 rounded-xl transition-colors shadow-sm border border-[#95BF47]/40"
           >
             <div className="relative">
               <ShoppingCart className="w-5 h-5" />
-              <span className="absolute -top-2 -right-2 bg-orange-500 text-white text-[10px] font-bold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center">
+              <span className="absolute -top-2 -right-2 bg-[#FF9900] text-[#131921] text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center">
                 {cartCount}
               </span>
             </div>
@@ -422,9 +437,9 @@ export function Header() {
         </div>
       </div>
 
-      {/* Responsive Mega Navigation Bar */}
-      <nav className="hidden lg:block bg-gray-50 border-t border-gray-200 relative">
-        <div className="max-w-7xl mx-auto px-4 flex items-center gap-6 text-sm font-medium text-gray-700 h-11">
+      {/* Responsive Secondary Dark Navigation Bar */}
+      <nav className="hidden lg:block bg-[#232F3E] text-slate-100 relative">
+        <div className="max-w-7xl mx-auto px-4 flex items-center gap-6 text-xs font-semibold h-10">
           <div
             className="relative h-full flex items-center"
             onMouseEnter={() => setMegaOpen(true)}
@@ -433,7 +448,7 @@ export function Header() {
             <button
               type="button"
               onClick={() => setMegaOpen((v) => !v)}
-              className="flex items-center gap-2 bg-emerald-700 text-white px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-800 transition-colors"
+              className="flex items-center gap-2 bg-[#004C3F] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold hover:bg-[#003b31] transition-colors"
             >
               <Menu className="w-4 h-4" />
               All Categories ({categories.length})
@@ -441,13 +456,13 @@ export function Header() {
             </button>
 
             {megaOpen && (
-              <div className="absolute left-0 top-full w-[960px] bg-white border border-gray-200 rounded-b-2xl shadow-2xl p-6 z-50 grid grid-cols-3 gap-4 max-h-[70vh] overflow-y-auto">
+              <div className="absolute left-0 top-full w-[960px] bg-white text-[#212326] border border-slate-200 rounded-b-2xl shadow-2xl p-6 z-50 grid grid-cols-3 gap-4 max-h-[70vh] overflow-y-auto">
                 {categories.map((cat) => (
                   <div key={cat.id} className="space-y-1.5">
                     <Link
                       href={`/categories/${cat.slug}`}
                       onClick={() => setMegaOpen(false)}
-                      className="flex items-center gap-2 font-bold text-gray-900 hover:text-emerald-700 text-sm"
+                      className="flex items-center gap-2 font-bold text-[#212326] hover:text-[#004C3F] text-sm"
                     >
                       <span>{cat.icon}</span>
                       <span>{cat.name}</span>
@@ -459,7 +474,7 @@ export function Header() {
                             key={sub.id}
                             href={`/categories/${sub.slug}`}
                             onClick={() => setMegaOpen(false)}
-                            className="text-xs text-gray-500 hover:text-emerald-700"
+                            className="text-xs text-slate-500 hover:text-[#004C3F]"
                           >
                             {sub.name}
                           </Link>
@@ -472,28 +487,28 @@ export function Header() {
             )}
           </div>
 
-          <Link href="/products?flashSale=true" className="text-orange-600 font-bold hover:text-orange-700">
-            ⚡ Flash Sale
+          <Link href="/products?flashSale=true" className="text-[#FF9900] font-bold hover:underline">
+            ⚡ Today&apos;s Deals
           </Link>
-          <Link href="/stores" className="hover:text-emerald-700 font-semibold">
+          <Link href="/stores" className="hover:text-[#95BF47]">
             Explore Shops
           </Link>
-          <Link href="/sell" className="text-emerald-700 font-bold hover:underline">
+          <Link href="/sell" className="text-[#95BF47] font-bold hover:underline">
             + Open Free Store
           </Link>
-          <Link href="/products?section=best-sellers" className="hover:text-emerald-700">
+          <Link href="/products?section=best-sellers" className="hover:text-white">
             Best Sellers
           </Link>
-          <Link href="/products?section=daily-essentials" className="hover:text-emerald-700">
+          <Link href="/products?section=daily-essentials" className="hover:text-white">
             Daily Essentials
           </Link>
-          <Link href="/categories/fruits-vegetables" className="hover:text-emerald-700">
+          <Link href="/categories/fruits-vegetables" className="hover:text-white">
             Fruits &amp; Veg
           </Link>
-          <Link href="/categories/fish-meat" className="hover:text-emerald-700">
+          <Link href="/categories/fish-meat" className="hover:text-white">
             Fish &amp; Meat
           </Link>
-          <Link href="/products" className="ml-auto text-emerald-700 font-semibold hover:underline">
+          <Link href="/products" className="ml-auto text-[#FF9900] font-bold hover:underline">
             All Products →
           </Link>
         </div>

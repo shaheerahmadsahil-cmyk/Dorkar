@@ -63,12 +63,12 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         {/* Discount & Status Badges */}
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1">
           {product.discountPercent > 0 && (
-            <span className="bg-orange-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-full shadow-sm">
+            <span className="bg-[#FF9900] text-[#131921] text-[11px] font-black px-2 py-0.5 rounded-full shadow-sm">
               -{product.discountPercent}%
             </span>
           )}
           {isOutOfStock ? (
-            <span className="bg-gray-800 text-white text-[11px] font-semibold px-2 py-0.5 rounded-full">
+            <span className="bg-[#212326] text-white text-[11px] font-semibold px-2 py-0.5 rounded-full">
               Out of Stock
             </span>
           ) : (
@@ -77,10 +77,10 @@ export function ProductCard({ product }: { product: ProductCardData }) {
                 key={badge}
                 className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shadow-sm ${
                   badge === "New"
-                    ? "bg-blue-600 text-white"
+                    ? "bg-[#232F3E] text-white"
                     : badge === "Best Seller"
-                    ? "bg-emerald-600 text-white"
-                    : "bg-amber-500 text-white"
+                    ? "bg-[#004C3F] text-white"
+                    : "bg-[#FF9900] text-[#131921]"
                 }`}
               >
                 {badge}
@@ -187,7 +187,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(false)}
-              className="flex items-center justify-center gap-1 bg-[#16A34A] hover:bg-[#166534] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
+              className="flex items-center justify-center gap-1 bg-[#004C3F] hover:bg-[#003b31] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               Add
@@ -196,7 +196,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(true)}
-              className="flex items-center justify-center gap-1 bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
+              className="flex items-center justify-center gap-1 bg-[#FF9900] hover:bg-[#e68a00] disabled:bg-slate-300 text-[#131921] text-xs font-black py-2.5 px-2 rounded-xl transition-colors shadow-sm"
             >
               <Zap className="w-3.5 h-3.5" />
               Buy Now

@@ -17,7 +17,7 @@ export function MobileBottomNav() {
       <Link
         href="/"
         className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-semibold ${
-          isActive("/") ? "text-[#16A34A]" : "text-slate-600"
+          isActive("/") ? "text-[#004C3F]" : "text-slate-600"
         }`}
       >
         <Home className="w-5 h-5" />
@@ -40,9 +40,9 @@ export function MobileBottomNav() {
         className="relative flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-semibold text-slate-600"
       >
         <div className="relative">
-          <ShoppingCart className="w-5 h-5 text-[#16A34A]" />
+          <ShoppingCart className="w-5 h-5 text-[#004C3F]" />
           {cartCount > 0 && (
-            <span className="absolute -top-1.5 -right-2 bg-orange-500 text-white text-[10px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">
+            <span className="absolute -top-1.5 -right-2 bg-[#FF9900] text-[#131921] text-[10px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">
               {cartCount}
             </span>
           )}
