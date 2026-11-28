@@ -3,6 +3,9 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { AUTH_COOKIE, signToken } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { generateOtp, hashOtp, OTP_EXPIRY_MINUTES } from "@/lib/otp";
+import { EmailDeliveryError, sendOtpEmail } from "@/lib/email";
 
 const registerSchema = z.object({
   name: z.string().min(2).max(100),
@@ -13,6 +16,11 @@ const registerSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = req.headers.get("x-forwarded-for") || "local";
+    if (!checkRateLimit(`register:${ip}`, 10, 15 * 60_000)) {
+      return NextResponse.json({ error: "Too many registration attempts. Please try again later." }, { status: 429 });
+    }
+
     const body = await req.json();
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
@@ -22,12 +30,22 @@ export async function POST(req: NextRequest) {
     const email = parsed.data.email.toLowerCase().trim();
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
+      if (!existing.isVerified) {
+        return NextResponse.json(
+          {
+            error: "An unverified account with this email already exists. Please verify your OTP or request a new code.",
+            unverified: true,
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
     }
 
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const otp = generateOtp();
+    const otpExpiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+    const otpLastSentAt = new Date();
 
     const user = await prisma.user.create({
       data: {
@@ -37,17 +55,40 @@ export async function POST(req: NextRequest) {
         passwordHash,
         role: "CUSTOMER",
         isVerified: false,
-        otpCode,
         otpExpiresAt,
+        otpLastSentAt,
+        otpAttempts: 0,
       },
       select: { id: true, name: true, email: true, phone: true, role: true, isVerified: true },
     });
 
+    const hashedOtp = hashOtp(user.id, email, otp);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { otpCode: hashedOtp },
+    });
+
+    try {
+      await sendOtpEmail({
+        to: email,
+        name: user.name,
+        otp,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+      });
+    } catch (emailErr) {
+      // Remove the newly created unverified user so they are not stuck with 409 on retry
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+      const message =
+        emailErr instanceof EmailDeliveryError
+          ? emailErr.message
+          : "Failed to send verification email. Please try again later.";
+      return NextResponse.json({ error: message }, { status: 502 });
+    }
+
     const token = await signToken({ userId: user.id, email: user.email, role: "CUSTOMER" });
     const res = NextResponse.json({
       user,
-      message: "Account created. Please verify your OTP code.",
-      devOtpHint: process.env.NODE_ENV !== "production" ? otpCode : undefined,
+      message: "Account created. A 6-digit verification code has been sent to your email.",
     });
 
     res.cookies.set(AUTH_COOKIE, token, {

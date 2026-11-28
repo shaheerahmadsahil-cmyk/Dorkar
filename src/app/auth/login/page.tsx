@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Mail, Phone, ShieldCheck, User } from "lucide-react";
 import { useStore } from "@/components/StoreProvider";
@@ -23,6 +23,16 @@ export default function AuthLoginPage() {
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +62,7 @@ export default function AuthLoginPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setHint(null);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
@@ -60,15 +71,50 @@ export default function AuthLoginPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.unverified) {
+          setMode("otp");
+          setHint(data.error);
+          return;
+        }
         setError(data.error || "Registration failed.");
       } else {
         await refreshUser();
-        if (data.devOtpHint) setHint(`Demo OTP Code: ${data.devOtpHint}`);
+        setOtp("");
+        setResendCooldown(60);
+        setHint(data.message || `A 6-digit verification code has been sent to ${email}.`);
         setMode("otp");
-        showToast("Account created! Please verify your OTP.");
+        showToast("Account created! Please check your email for the OTP.");
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || resending) return;
+    setResending(true);
+    setError(null);
+    setHint(null);
+    try {
+      const res = await fetch("/api/auth/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (typeof data.retryAfterSeconds === "number") {
+          setResendCooldown(data.retryAfterSeconds);
+        }
+        setError(data.error || "Failed to resend OTP.");
+      } else {
+        setOtp("");
+        setResendCooldown(data.cooldownSeconds || 60);
+        setHint(data.message || "A new verification code has been sent to your email.");
+        showToast("New OTP sent to your email!");
+      }
+    } finally {
+      setResending(false);
     }
   };
 
@@ -298,24 +344,41 @@ export default function AuthLoginPage() {
         {mode === "otp" && (
           <form onSubmit={handleVerifyOtp} className="space-y-4 text-sm">
             <div className="flex items-center gap-2 text-xs text-gray-600">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Enter the 6-digit OTP code for {email}</span>
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Enter the 6-digit OTP code sent to <strong className="text-gray-900">{email}</strong></span>
             </div>
             <input
               type="text"
+              inputMode="numeric"
+              maxLength={6}
               required
               value={otp}
-              onChange={(e) => setOtp(e.target.value)}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="6-digit OTP"
               className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-center font-mono text-lg tracking-widest"
             />
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl"
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl disabled:opacity-60"
             >
               {loading ? "Verifying..." : "Verify Account"}
             </button>
+            <div className="flex items-center justify-between pt-2 text-xs">
+              <span className="text-gray-500">Didn&apos;t receive the email?</span>
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={resendCooldown > 0 || resending}
+                className="font-bold text-orange-600 hover:text-orange-700 disabled:text-gray-400 disabled:cursor-not-allowed"
+              >
+                {resending
+                  ? "Sending..."
+                  : resendCooldown > 0
+                  ? `Resend OTP in ${resendCooldown}s`
+                  : "Resend OTP"}
+              </button>
+            </div>
           </form>
         )}
 
