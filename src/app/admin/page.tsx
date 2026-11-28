@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   AlertTriangle,
   BarChart3,
+  ClipboardList,
+  Clock,
   CreditCard,
   Download,
   FileText,
@@ -34,6 +36,7 @@ type AdminTab =
   | "overview"
   | "sellers"
   | "products"
+  | "purchases"
   | "orders"
   | "couriers"
   | "payments"
@@ -43,7 +46,9 @@ type AdminTab =
   | "categories"
   | "marketing"
   | "delivery"
+  | "slots"
   | "customers"
+  | "users"
   | "settings";
 
 const ORDER_STATUSES = [
@@ -95,7 +100,23 @@ export default function AdminDashboardPage() {
   const [withdrawalsList, setWithdrawalsList] = useState<any[]>([]);
   const [disputesList, setDisputesList] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [purchasesList, setPurchasesList] = useState<any[]>([]);
+  const [suppliersList, setSuppliersList] = useState<any[]>([]);
+  const [slotsList, setSlotsList] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+
+  // Purchase / Supplier / Slot forms
+  const [supName, setSupName] = useState("");
+  const [supPhone, setSupPhone] = useState("");
+  const [purSupId, setPurSupId] = useState("");
+  const [purProdId, setPurProdId] = useState("");
+  const [purQty, setPurQty] = useState("10");
+  const [purCost, setPurCost] = useState("100");
+  const [slotName, setSlotName] = useState("");
+  const [slotStart, setSlotStart] = useState("09:00 AM");
+  const [slotEnd, setSlotEnd] = useState("12:00 PM");
+  const [slotMax, setSlotMax] = useState("50");
   const [brands, setBrands] = useState<any[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
   const [banners, setBanners] = useState<any[]>([]);
@@ -136,7 +157,7 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes, crRes, txRes, rtRes, slRes, wdRes, dpRes] = await Promise.all([
+      const [anRes, pRes, oRes, cRes, bRes, cpRes, bnRes, fsRes, arRes, cuRes, stRes, crRes, txRes, rtRes, slRes, wdRes, dpRes, prRes, dsRes, usRes] = await Promise.all([
         fetch("/api/admin/analytics"),
         fetch("/api/admin/products"),
         fetch("/api/admin/orders"),
@@ -154,9 +175,16 @@ export default function AdminDashboardPage() {
         fetch("/api/admin/sellers"),
         fetch("/api/admin/withdrawals"),
         fetch("/api/admin/disputes"),
+        fetch("/api/admin/purchases"),
+        fetch("/api/admin/delivery-slots"),
+        fetch("/api/admin/users"),
       ]);
       if (anRes.ok) setAnalytics(await anRes.json());
-      if (pRes.ok) setProducts((await pRes.json()).products || []);
+      if (pRes.ok) {
+        const pr = (await pRes.json()).products || [];
+        setProducts(pr);
+        if (pr[0]) setPurProdId((v) => v || pr[0].id);
+      }
       if (oRes.ok) setOrders((await oRes.json()).orders || []);
       if (crRes.ok) {
         const cd = await crRes.json();
@@ -172,6 +200,14 @@ export default function AdminDashboardPage() {
         setDisputesList(dd.disputes || []);
         setAuditLogs(dd.auditLogs || []);
       }
+      if (prRes.ok) {
+        const pd = await prRes.json();
+        setPurchasesList(pd.purchases || []);
+        setSuppliersList(pd.suppliers || []);
+        if (pd.suppliers?.[0]) setPurSupId((v) => v || pd.suppliers[0].id);
+      }
+      if (dsRes.ok) setSlotsList((await dsRes.json()).slots || []);
+      if (usRes.ok) setUsersList((await usRes.json()).users || []);
       if (cRes.ok) {
         const cats = (await cRes.json()).categories || [];
         setCategories(cats);
@@ -335,20 +371,23 @@ export default function AdminDashboardPage() {
       {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
         {[
-          { id: "overview", label: "Overview", icon: BarChart3 },
+          { id: "overview", label: "Dashboard", icon: BarChart3 },
           { id: "sellers", label: "Sellers & Stores", icon: Store },
-          { id: "products", label: "Products & Bulk", icon: ShoppingBag },
+          { id: "products", label: "Products", icon: ShoppingBag },
+          { id: "purchases", label: "Purchases", icon: ClipboardList },
           { id: "orders", label: "Orders", icon: Package },
           { id: "couriers", label: "Couriers", icon: Truck },
-          { id: "payments", label: "Payments & Refunds", icon: CreditCard },
+          { id: "payments", label: "Order Revenues & Refunds", icon: CreditCard },
           { id: "withdrawals", label: "Withdrawals", icon: Wallet },
           { id: "returns", label: "Returns", icon: RotateCcw },
           { id: "disputes", label: "Disputes & Audit", icon: ShieldCheck },
           { id: "categories", label: "Categories & Brands", icon: Layers },
-          { id: "marketing", label: "Banners, Flash & Coupons", icon: Zap },
-          { id: "delivery", label: "Delivery Areas", icon: MapPin },
+          { id: "marketing", label: "Coupons & Banners", icon: Zap },
+          { id: "delivery", label: "Service Coverage", icon: MapPin },
+          { id: "slots", label: "Delivery Time Slots", icon: Clock },
           { id: "customers", label: "Customers", icon: Users },
-          { id: "settings", label: "Site & SEO Settings", icon: Settings },
+          { id: "users", label: "Users & Staff", icon: Users },
+          { id: "settings", label: "Website Settings", icon: Settings },
         ].map((t) => (
           <button
             key={t.id}
@@ -583,6 +622,211 @@ export default function AdminDashboardPage() {
                             </button>
                           </>
                         )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* PURCHASES & SUPPLIERS */}
+          {tab === "purchases" && (
+            <div className="space-y-6 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const r = await fetch("/api/admin/purchases", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "create_supplier", name: supName, phone: supPhone }),
+                    });
+                    if (r.ok) {
+                      showToast("Supplier added!");
+                      setSupName("");
+                      setSupPhone("");
+                      loadAll();
+                    }
+                  }}
+                  className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3"
+                >
+                  <h2 className="font-bold text-base">Add Supplier</h2>
+                  <input required placeholder="Supplier Name" value={supName} onChange={(e) => setSupName(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
+                  <input required placeholder="Phone" value={supPhone} onChange={(e) => setSupPhone(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
+                  <button type="submit" className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl">Save Supplier</button>
+                </form>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const r = await fetch("/api/admin/purchases", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        supplierId: purSupId,
+                        items: [{ productId: purProdId, quantity: Number(purQty), unitCost: Number(purCost) }],
+                      }),
+                    });
+                    if (r.ok) {
+                      showToast("Purchase recorded & stock incremented!");
+                      loadAll();
+                    } else showToast("Select a supplier & product", "error");
+                  }}
+                  className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3"
+                >
+                  <h2 className="font-bold text-base">Create Purchase (Auto-Updates Stock)</h2>
+                  <select value={purSupId} onChange={(e) => setPurSupId(e.target.value)} className="w-full px-3 py-2 border rounded-xl bg-white">
+                    <option value="">Select Supplier</option>
+                    {suppliersList.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.phone})</option>)}
+                  </select>
+                  <select value={purProdId} onChange={(e) => setPurProdId(e.target.value)} className="w-full px-3 py-2 border rounded-xl bg-white">
+                    {products.map((p) => <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>)}
+                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="number" min={1} placeholder="Quantity" value={purQty} onChange={(e) => setPurQty(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                    <input type="number" min={1} placeholder="Unit Cost (৳)" value={purCost} onChange={(e) => setPurCost(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                  </div>
+                  <button type="submit" className="bg-orange-500 text-white font-bold px-4 py-2 rounded-xl">Record Purchase</button>
+                </form>
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-gray-50 uppercase text-gray-600">
+                    <tr>
+                      <th className="p-3">Invoice #</th>
+                      <th className="p-3">Supplier</th>
+                      <th className="p-3">Total</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {purchasesList.map((pu) => (
+                      <tr key={pu.id}>
+                        <td className="p-3 font-bold">{pu.invoiceNumber}</td>
+                        <td className="p-3">{pu.supplier?.name}</td>
+                        <td className="p-3 font-bold">{formatBDT(pu.totalAmount)}</td>
+                        <td className="p-3">{pu.status} ({pu.paymentStatus})</td>
+                        <td className="p-3">
+                          {pu.status !== "RETURNED" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch("/api/admin/purchases", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ purchaseId: pu.id, action: "return" }),
+                                });
+                                showToast("Purchase returned");
+                                loadAll();
+                              }}
+                              className="text-red-600 font-bold"
+                            >
+                              Return Purchase
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* DELIVERY TIME SLOTS */}
+          {tab === "slots" && (
+            <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs">
+              <h2 className="font-bold text-base">Delivery Time Slots</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const r = await fetch("/api/admin/delivery-slots", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name: slotName, startTime: slotStart, endTime: slotEnd, maxOrders: Number(slotMax) }),
+                  });
+                  if (r.ok) {
+                    showToast("Time slot added!");
+                    setSlotName("");
+                    loadAll();
+                  }
+                }}
+                className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+              >
+                <input required placeholder="Slot Name (e.g. Morning)" value={slotName} onChange={(e) => setSlotName(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required placeholder="Start (09:00 AM)" value={slotStart} onChange={(e) => setSlotStart(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required placeholder="End (12:00 PM)" value={slotEnd} onChange={(e) => setSlotEnd(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <input required type="number" placeholder="Max Orders" value={slotMax} onChange={(e) => setSlotMax(e.target.value)} className="px-3 py-2 border rounded-xl" />
+                <button type="submit" className="bg-emerald-600 text-white font-bold rounded-xl">Add Slot</button>
+              </form>
+              <div className="divide-y">
+                {slotsList.map((sl) => (
+                  <div key={sl.id} className="py-2 flex justify-between items-center">
+                    <span><strong>{sl.name}</strong> ({sl.startTime} - {sl.endTime}) • Capacity: {sl.currentOrders}/{sl.maxOrders}</span>
+                    <button type="button" onClick={async () => { await fetch(`/api/admin/delivery-slots?id=${sl.id}`, { method: "DELETE" }); loadAll(); }} className="text-red-500">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* USERS & STAFF ROLES */}
+          {tab === "users" && (
+            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-gray-50 uppercase text-gray-600">
+                  <tr>
+                    <th className="p-3">Name</th>
+                    <th className="p-3">Email</th>
+                    <th className="p-3">Role</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {usersList.map((u) => (
+                    <tr key={u.id}>
+                      <td className="p-3 font-bold">{u.name}</td>
+                      <td className="p-3">{u.email}</td>
+                      <td className="p-3">
+                        <select
+                          value={u.role}
+                          onChange={async (e) => {
+                            await fetch("/api/admin/users", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ userId: u.id, role: e.target.value }),
+                            });
+                            showToast("Role updated");
+                            loadAll();
+                          }}
+                          className="px-2 py-1 border rounded-lg bg-white font-semibold"
+                        >
+                          {["CUSTOMER", "SELLER", "SUPER_ADMIN", "MANAGER", "ORDER_MANAGER", "PRODUCT_MANAGER", "SUPPORT_STAFF", "ADMIN"].map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch("/api/admin/users", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ userId: u.id, isSuspended: !u.isSuspended }),
+                            });
+                            showToast(u.isSuspended ? "User reactivated" : "User suspended");
+                            loadAll();
+                          }}
+                          className={`px-2.5 py-1 rounded-lg font-bold ${u.isSuspended ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-800"}`}
+                        >
+                          {u.isSuspended ? "Suspended" : "Active"}
+                        </button>
                       </td>
                     </tr>
                   ))}

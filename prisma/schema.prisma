@@ -25,6 +25,7 @@ enum StoreStatus {
 }
 
 enum ProductApprovalStatus {
+  DRAFT
   APPROVED
   PENDING
   REJECTED
@@ -114,6 +115,8 @@ model User {
   passwordHash   String
   role           Role      @default(CUSTOMER)
   isVerified     Boolean   @default(false)
+  isActive       Boolean   @default(true)
+  isSuspended    Boolean   @default(false)
   otpCode        String?
   otpExpiresAt   DateTime?
   resetToken     String?
@@ -175,6 +178,7 @@ model Store {
   transactions  SellerTransaction[]
   withdrawals   WithdrawalRequest[]
   disputes      Dispute[]
+  coupons       Coupon[]
 }
 
 model StoreReview {
@@ -343,12 +347,14 @@ model Product {
   shortDescription  String?
   specifications    Json                  @default("{}")
   regularPrice      Float
+  purchasePrice     Float?
   discountPrice     Float?
   discountPercent   Int                   @default(0)
   stock             Int                   @default(0)
   lowStockThreshold Int                   @default(10)
   unit              String                @default("1 pc")
   images            String[]
+  tags              String[]              @default([])
   rating            Float                 @default(0)
   reviewCount       Int                   @default(0)
   soldCount         Int                   @default(0)
@@ -376,6 +382,7 @@ model Product {
   wishlistItems WishlistItem[]
   orderItems    OrderItem[]
   conversations Conversation[]
+  purchaseItems PurchaseItem[]
 
   @@index([categoryId])
   @@index([brandId])
@@ -444,18 +451,26 @@ model WishlistItem {
 }
 
 model Coupon {
-  id             String       @id @default(cuid())
-  code           String       @unique
-  description    String?
-  discountType   DiscountType @default(PERCENTAGE)
-  discountValue  Float
-  minOrderAmount Float        @default(0)
-  maxDiscount    Float?
-  usageLimit     Int?
-  usedCount      Int          @default(0)
-  expiresAt      DateTime?
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
+  id               String       @id @default(cuid())
+  code             String       @unique
+  name             String?
+  description      String?
+  storeId          String?
+  discountType     DiscountType @default(PERCENTAGE)
+  discountValue    Float
+  minOrderAmount   Float        @default(0)
+  maxDiscount      Float?
+  isFreeDelivery   Boolean      @default(false)
+  isFirstOrderOnly Boolean      @default(false)
+  usageLimit       Int?
+  perUserLimit     Int?
+  usedCount        Int          @default(0)
+  startsAt         DateTime?
+  expiresAt        DateTime?
+  isActive         Boolean      @default(true)
+  createdAt        DateTime     @default(now())
+
+  store Store? @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 model Order {
@@ -629,17 +644,77 @@ model Banner {
 
 model DeliveryArea {
   id              String  @id @default(cuid())
+  division        String  @default("Dhaka")
   district        String
+  upazila         String?
   city            String
   area            String
+  postalCode      String?
   deliveryCharge  Float   @default(60)
   freeDeliveryMin Float   @default(1500)
   minOrderAmount  Float   @default(200)
   estimatedWindow String  @default("Same day / Next day")
+  assignedCourier String?
   codAvailable    Boolean @default(true)
   isActive        Boolean @default(true)
 
   @@unique([district, city, area])
+}
+
+model DeliveryTimeSlot {
+  id            String   @id @default(cuid())
+  name          String
+  startTime     String
+  endTime       String
+  area          String   @default("All")
+  maxOrders     Int      @default(50)
+  currentOrders Int      @default(0)
+  isSameDay     Boolean  @default(true)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+}
+
+model Supplier {
+  id        String     @id @default(cuid())
+  name      String
+  phone     String
+  email     String?
+  address   String?
+  storeId   String?
+  createdAt DateTime   @default(now())
+  purchases Purchase[]
+}
+
+model Purchase {
+  id            String         @id @default(cuid())
+  invoiceNumber String         @unique
+  supplierId    String
+  storeId       String?
+  subtotal      Float
+  tax           Float          @default(0)
+  discount      Float          @default(0)
+  totalAmount   Float
+  paidAmount    Float          @default(0)
+  dueAmount     Float          @default(0)
+  paymentStatus String         @default("PAID") // PAID | PARTIAL | DUE
+  status        String         @default("CONFIRMED") // CONFIRMED | RETURNED
+  purchaseDate  DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+
+  supplier Supplier       @relation(fields: [supplierId], references: [id])
+  items    PurchaseItem[]
+}
+
+model PurchaseItem {
+  id         String @id @default(cuid())
+  purchaseId String
+  productId  String
+  quantity   Int
+  unitCost   Float
+  totalCost  Float
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id])
 }
 
 model SiteSetting {

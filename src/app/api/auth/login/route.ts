@@ -22,6 +22,9 @@ export async function POST(req: NextRequest) {
     if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
+    if (!user.isActive || user.isSuspended) {
+      return NextResponse.json({ error: "This account has been suspended or deactivated." }, { status: 403 });
+    }
 
     // Merge guest cart items into user cart if session cookie exists
     const guestSessionId = req.cookies.get(CART_SESSION_COOKIE)?.value;

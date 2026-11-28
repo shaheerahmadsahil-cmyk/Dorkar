@@ -15,6 +15,7 @@ import {
   Settings,
   ShoppingBag,
   Store,
+  Tag,
   Trash2,
   Upload,
   Wallet,
@@ -22,7 +23,7 @@ import {
 import { useStore } from "@/components/StoreProvider";
 import { formatBDT } from "@/lib/format";
 
-type SellerTab = "overview" | "products" | "orders" | "messages" | "earnings" | "notifications" | "settings";
+type SellerTab = "overview" | "products" | "orders" | "messages" | "coupons" | "earnings" | "notifications" | "settings";
 
 function SellerDashboardInner() {
   const searchParams = useSearchParams();
@@ -40,6 +41,10 @@ function SellerDashboardInner() {
   const [orders, setOrders] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [sellerCoupons, setSellerCoupons] = useState<any[]>([]);
+  const [scCode, setScCode] = useState("");
+  const [scVal, setScVal] = useState("10");
+  const [scMin, setScMin] = useState("300");
 
   // Messages
   const [conversations, setConversations] = useState<any[]>([]);
@@ -77,13 +82,14 @@ function SellerDashboardInner() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ovRes, prRes, orRes, ctRes, msgRes, ntRes] = await Promise.all([
+      const [ovRes, prRes, orRes, ctRes, msgRes, ntRes, cpRes] = await Promise.all([
         fetch("/api/seller/overview", { cache: "no-store" }),
         fetch("/api/seller/products", { cache: "no-store" }),
         fetch("/api/seller/orders", { cache: "no-store" }),
         fetch("/api/categories"),
         fetch("/api/messages", { cache: "no-store" }),
         fetch("/api/notifications", { cache: "no-store" }),
+        fetch("/api/seller/coupons", { cache: "no-store" }),
       ]);
       if (ovRes.ok) {
         const d = await ovRes.json();
@@ -112,6 +118,7 @@ function SellerDashboardInner() {
         setUnreadMsgs(md.unreadTotal || 0);
       }
       if (ntRes.ok) setNotifications((await ntRes.json()).notifications || []);
+      if (cpRes.ok) setSellerCoupons((await cpRes.json()).coupons || []);
     } finally {
       setLoading(false);
     }
@@ -199,6 +206,7 @@ function SellerDashboardInner() {
           { id: "products", label: "Products", icon: ShoppingBag },
           { id: "orders", label: "Orders", icon: Package },
           { id: "messages", label: `Messages${unreadMsgs > 0 ? ` (${unreadMsgs})` : ""}`, icon: MessageCircle },
+          { id: "coupons", label: "Store Coupons", icon: Tag },
           { id: "earnings", label: "Earnings & Payouts", icon: Wallet },
           { id: "notifications", label: "Notifications", icon: Bell },
           { id: "settings", label: "Store & Shipping", icon: Settings },
@@ -488,6 +496,53 @@ function SellerDashboardInner() {
                 </form>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* COUPONS */}
+      {tab === "coupons" && (
+        <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs">
+          <h2 className="font-bold text-base">Store-Specific Coupons</h2>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await fetch("/api/seller/coupons", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: scCode, discountType: "PERCENTAGE", discountValue: Number(scVal), minOrderAmount: Number(scMin) }),
+              });
+              const d = await res.json();
+              if (!res.ok) showToast(d.error, "error");
+              else {
+                showToast("Store coupon created!");
+                setScCode("");
+                loadAll();
+              }
+            }}
+            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+          >
+            <input required placeholder="CODE (e.g. SAHIL10)" value={scCode} onChange={(e) => setScCode(e.target.value)} className="px-3 py-2 border rounded-xl uppercase" />
+            <input required type="number" placeholder="% Off" value={scVal} onChange={(e) => setScVal(e.target.value)} className="px-3 py-2 border rounded-xl" />
+            <input required type="number" placeholder="Min Order (৳)" value={scMin} onChange={(e) => setScMin(e.target.value)} className="px-3 py-2 border rounded-xl" />
+            <button type="submit" className="bg-emerald-600 text-white font-bold rounded-xl">Create Coupon</button>
+          </form>
+          <div className="divide-y">
+            {sellerCoupons.map((c) => (
+              <div key={c.id} className="py-2.5 flex justify-between items-center">
+                <span><strong>{c.code}</strong> — {c.discountValue}% off (Min ৳{c.minOrderAmount})</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(`/api/seller/coupons?id=${c.id}`, { method: "DELETE" });
+                    loadAll();
+                  }}
+                  className="text-red-500"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}
