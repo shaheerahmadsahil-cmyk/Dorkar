@@ -99,6 +99,7 @@ export async function GET(req: NextRequest) {
         include: {
           category: { select: { id: true, name: true, nameBn: true, slug: true } },
           brand: { select: { id: true, name: true, slug: true } },
+          store: { select: { id: true, name: true, slug: true, isVerified: true } },
         },
         orderBy,
         skip: (page - 1) * limit,

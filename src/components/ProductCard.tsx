@@ -23,6 +23,7 @@ export interface ProductCardData {
   badges: string[];
   brand?: { name: string; slug: string } | null;
   category?: { name: string; slug: string } | null;
+  store?: { id?: string; name: string; slug: string; isVerified?: boolean } | null;
 }
 
 export function ProductCard({ product }: { product: ProductCardData }) {
@@ -128,6 +129,16 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         >
           {product.name}
         </Link>
+
+        {product.store && (
+          <Link
+            href={`/store/${product.store.slug}`}
+            className="mt-1 text-[11px] text-gray-500 hover:text-emerald-700 truncate flex items-center gap-1"
+          >
+            <span>Sold by</span>
+            <span className="font-semibold text-emerald-700 truncate">{product.store.name}</span>
+          </Link>
+        )}
 
         {/* Rating */}
         <div className="flex items-center gap-1 mt-1.5 text-xs text-gray-600">

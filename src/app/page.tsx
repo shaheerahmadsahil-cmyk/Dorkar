@@ -69,6 +69,7 @@ export default async function HomePage() {
       include: {
         brand: { select: { name: true, slug: true } },
         category: { select: { name: true, slug: true } },
+        store: { select: { id: true, name: true, slug: true, isVerified: true } },
       },
       orderBy: { soldCount: "desc" },
     }),

@@ -20,6 +20,16 @@ async function loadCart(userId?: string, sessionId?: string | null) {
           unit: true,
           images: true,
           isActive: true,
+          store: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              shippingFee: true,
+              freeShippingMin: true,
+              codEnabled: true,
+            },
+          },
         },
       },
     },

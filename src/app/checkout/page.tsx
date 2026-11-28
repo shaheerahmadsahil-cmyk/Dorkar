@@ -77,8 +77,37 @@ export default function CheckoutPage() {
   }, []);
 
   const currentArea = deliveryAreas.find((a) => a.id === areaId) || selectedArea;
-  const deliveryCharge =
-    cartSubtotal >= currentArea.freeDeliveryMin || cartSubtotal === 0 ? 0 : currentArea.deliveryCharge;
+
+  // Group cart items by seller store for multi-vendor shipment display
+  const sellerShipments = React.useMemo(() => {
+    const map = new Map<
+      string,
+      { storeName: string; items: typeof cartItems; subtotal: number; deliveryCharge: number }
+    >();
+    for (const item of cartItems) {
+      const store = item.product.store;
+      const key = store?.id || "PLATFORM";
+      const existing = map.get(key) || {
+        storeName: store?.name || "DORKAR Superstore",
+        items: [],
+        subtotal: 0,
+        deliveryCharge: 0,
+      };
+      const price = item.product.discountPrice ?? item.product.regularPrice;
+      existing.items.push(item);
+      existing.subtotal += price * item.quantity;
+      map.set(key, existing);
+    }
+    return Array.from(map.values()).map((grp) => {
+      const firstStore = grp.items[0]?.product.store;
+      const baseFee = firstStore ? firstStore.shippingFee : currentArea.deliveryCharge;
+      const freeMin = firstStore ? firstStore.freeShippingMin : currentArea.freeDeliveryMin;
+      const fee = grp.subtotal >= freeMin || grp.subtotal === 0 ? 0 : baseFee;
+      return { ...grp, deliveryCharge: fee };
+    });
+  }, [cartItems, currentArea]);
+
+  const deliveryCharge = sellerShipments.reduce((s, sh) => s + sh.deliveryCharge, 0);
   const totalPayable = Math.max(0, Math.round(cartSubtotal - discountAmount + deliveryCharge));
 
   const handleApplyCoupon = async () => {
@@ -304,18 +333,26 @@ export default function CheckoutPage() {
           <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 sticky top-28">
             <h2 className="font-bold text-lg text-gray-900">Order Summary</h2>
 
-            <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 text-xs">
-              {cartItems.map((item) => {
-                const price = item.product.discountPrice ?? item.product.regularPrice;
-                return (
-                  <div key={item.id} className="py-2 flex justify-between gap-2">
-                    <span className="text-gray-700 truncate">
-                      {item.quantity}× {item.product.name}
-                    </span>
-                    <span className="font-bold text-gray-900 shrink-0">{formatBDT(price * item.quantity)}</span>
+            <div className="max-h-64 overflow-y-auto space-y-3 text-xs">
+              {sellerShipments.map((sh, idx) => (
+                <div key={sh.storeName + idx} className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1.5">
+                  <div className="flex justify-between font-bold text-emerald-800 border-b border-gray-200 pb-1">
+                    <span>Shipment {sellerShipments.length > 1 ? idx + 1 : ""}: {sh.storeName}</span>
+                    <span>{sh.deliveryCharge === 0 ? "FREE" : formatBDT(sh.deliveryCharge)}</span>
                   </div>
-                );
-              })}
+                  {sh.items.map((item) => {
+                    const price = item.product.discountPrice ?? item.product.regularPrice;
+                    return (
+                      <div key={item.id} className="flex justify-between gap-2">
+                        <span className="text-gray-700 truncate">
+                          {item.quantity}× {item.product.name}
+                        </span>
+                        <span className="font-bold text-gray-900 shrink-0">{formatBDT(price * item.quantity)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
 
             <div className="flex gap-2">

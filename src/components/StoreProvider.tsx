@@ -29,6 +29,14 @@ export interface CartProduct {
   stock: number;
   unit: string;
   images: string[];
+  store?: {
+    id: string;
+    name: string;
+    slug: string;
+    shippingFee: number;
+    freeShippingMin: number;
+    codEnabled: boolean;
+  } | null;
 }
 
 export interface CartItem {
