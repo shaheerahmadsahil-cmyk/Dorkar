@@ -6,6 +6,7 @@ import { Header } from "@/components/Header";
 import { CartDrawer } from "@/components/CartDrawer";
 import { Footer } from "@/components/Footer";
 import { CompareFloatingBar } from "@/components/CompareFloatingBar";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -32,13 +33,14 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${notoBengali.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-white text-gray-900">
+      <body className="min-h-full flex flex-col bg-[#F8FAFC] text-[#1E293B] pb-16 md:pb-0">
         <StoreProvider>
           <Header />
           <CartDrawer />
           <main className="flex-1">{children}</main>
           <CompareFloatingBar />
           <Footer />
+          <MobileBottomNav />
         </StoreProvider>
       </body>
     </html>

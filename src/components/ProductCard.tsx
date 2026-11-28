@@ -48,9 +48,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   };
 
   return (
-    <div className="group bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-lg hover:border-emerald-300 transition-all duration-200 flex flex-col">
+    <div className="group bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 hover:border-[#16A34A]/50 transition-all duration-300 flex flex-col">
       {/* Image + Badges */}
-      <div className="relative bg-gray-50 aspect-square overflow-hidden p-3">
+      <div className="relative bg-white aspect-square overflow-hidden p-4 border-b border-slate-100">
         <Link href={`/products/${product.slug}`} className="block w-full h-full">
           <img
             src={product.images[0] || "/images/products/aci-pure-miniket-rice-5kg.svg"}
@@ -187,7 +187,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(false)}
-              className="flex items-center justify-center gap-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white text-xs font-semibold py-2 px-2 rounded-lg transition-colors"
+              className="flex items-center justify-center gap-1 bg-[#16A34A] hover:bg-[#166534] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               Add
@@ -196,7 +196,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(true)}
-              className="flex items-center justify-center gap-1 bg-orange-500 hover:bg-orange-600 disabled:bg-gray-300 text-white text-xs font-semibold py-2 px-2 rounded-lg transition-colors"
+              className="flex items-center justify-center gap-1 bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
             >
               <Zap className="w-3.5 h-3.5" />
               Buy Now
