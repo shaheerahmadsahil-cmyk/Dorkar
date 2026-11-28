@@ -243,7 +243,7 @@ export default function AdminDashboardPage() {
       <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
         <h1 className="text-2xl font-black text-gray-900">Admin Access Required</h1>
         <p className="text-sm text-gray-500">
-          Please sign in with an Admin account (<code>admin@dorkar.com.bd</code> / <code>Admin@1234</code>).
+          Please sign in with an authorized Admin account to access the DORKAR Admin Control Center.
         </p>
         <Link href="/auth/login" className="inline-block bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl text-sm">
           Go to Sign In
@@ -1265,7 +1265,19 @@ export default function AdminDashboardPage() {
                         <td className="px-4 py-3 font-bold text-gray-900">{p.name}</td>
                         <td className="px-4 py-3 text-gray-500">{p.sku}</td>
                         <td className="px-4 py-3">{p.category?.name}</td>
-                        <td className="px-4 py-3 font-semibold">{formatBDT(p.discountPrice ?? p.regularPrice)}</td>
+                        <td className="px-4 py-3 font-semibold">
+                          <div>{formatBDT(p.discountPrice ?? p.regularPrice)}</div>
+                          {p.discountPercent >= 75 && (
+                            <span className="inline-block mt-0.5 bg-red-100 text-red-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                              ⚠ Suspicious -{p.discountPercent}% (Reg: {formatBDT(p.regularPrice)})
+                            </span>
+                          )}
+                          {p.discountPercent >= 50 && p.discountPercent < 75 && (
+                            <span className="inline-block mt-0.5 bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                              High Discount -{p.discountPercent}%
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">
                             <input

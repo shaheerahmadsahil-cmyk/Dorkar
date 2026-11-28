@@ -142,9 +142,21 @@ export function ProductCard({ product }: { product: ProductCardData }) {
 
         {/* Rating */}
         <div className="flex items-center gap-1 mt-1.5 text-xs text-gray-600">
-          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-          <span className="font-semibold text-gray-800">{product.rating.toFixed(1)}</span>
-          <span className="text-gray-400">({product.reviewCount})</span>
+          {product.reviewCount > 0 ? (
+            <>
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              <span className="font-semibold text-gray-800">{product.rating.toFixed(1)}</span>
+              <span className="text-gray-400">({product.reviewCount})</span>
+            </>
+          ) : product.rating > 0 ? (
+            <>
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              <span className="font-semibold text-gray-800">{product.rating.toFixed(1)}</span>
+              <span className="text-[10px] text-gray-400">(Admin rated)</span>
+            </>
+          ) : (
+            <span className="text-[11px] text-gray-400">No reviews yet</span>
+          )}
           <span className="ml-auto text-[11px] font-medium text-emerald-600">
             {isOutOfStock ? "Out of stock" : `${product.stock} in stock`}
           </span>

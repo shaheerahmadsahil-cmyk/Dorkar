@@ -5,7 +5,10 @@ import { CART_SESSION_COOKIE, generateCartSessionId, getCartSessionId, getCurren
 async function loadCart(userId?: string, sessionId?: string | null) {
   if (!userId && !sessionId) return [];
   return prisma.cartItem.findMany({
-    where: userId ? { userId } : { sessionId: sessionId! },
+    where: {
+      ...(userId ? { userId } : { sessionId: sessionId! }),
+      product: { isActive: true, approvalStatus: "APPROVED" },
+    },
     include: {
       product: {
         select: {
@@ -61,7 +64,7 @@ export async function POST(req: NextRequest) {
     }
 
     const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product || !product.isActive) {
+    if (!product || !product.isActive || product.approvalStatus !== "APPROVED") {
       return NextResponse.json({ error: "Product not found." }, { status: 404 });
     }
     if (product.stock < 1) {

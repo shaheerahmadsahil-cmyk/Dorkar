@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { AUTH_COOKIE, CART_SESSION_COOKIE, signToken } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -11,6 +12,11 @@ const loginSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = req.headers.get("x-forwarded-for") || "local";
+    if (!checkRateLimit(`login-ip:${ip}`, 20, 15 * 60_000)) {
+      return NextResponse.json({ error: "Too many login attempts. Please wait a few minutes." }, { status: 429 });
+    }
+
     const body = await req.json();
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
@@ -18,6 +24,9 @@ export async function POST(req: NextRequest) {
     }
 
     const email = parsed.data.email.toLowerCase().trim();
+    if (!checkRateLimit(`login-email:${email}`, 10, 15 * 60_000)) {
+      return NextResponse.json({ error: "Too many login attempts for this account. Please try again later." }, { status: 429 });
+    }
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });

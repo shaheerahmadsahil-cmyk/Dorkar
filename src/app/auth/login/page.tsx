@@ -226,7 +226,7 @@ export default function AuthLoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="customer@dorkar.com.bd"
+                  placeholder="you@example.com"
                   className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl"
                 />
               </div>
@@ -266,12 +266,6 @@ export default function AuthLoginPage() {
             >
               {loading ? "Signing in..." : "Sign In"}
             </button>
-
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-[11px] text-gray-600 space-y-1">
-              <div className="font-bold text-gray-800">Demo Accounts:</div>
-              <div>Customer: <code>customer@dorkar.com.bd</code> / <code>Customer@1234</code></div>
-              <div>Admin: <code>admin@dorkar.com.bd</code> / <code>Admin@1234</code></div>
-            </div>
           </form>
         )}
 

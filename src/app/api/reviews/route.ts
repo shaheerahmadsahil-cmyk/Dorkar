@@ -23,6 +23,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid review." }, { status: 400 });
     }
 
+    const product = await prisma.product.findUnique({
+      where: { id: parsed.data.productId },
+      include: { store: { select: { ownerId: true } } },
+    });
+    if (!product || !product.isActive) {
+      return NextResponse.json({ error: "Product not found." }, { status: 404 });
+    }
+    if (product.store?.ownerId === user.id) {
+      return NextResponse.json({ error: "You cannot review your own store's product." }, { status: 403 });
+    }
+
     const hasPurchased = await prisma.orderItem.findFirst({
       where: {
         productId: parsed.data.productId,

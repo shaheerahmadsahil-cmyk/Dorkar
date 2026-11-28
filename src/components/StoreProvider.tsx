@@ -69,6 +69,7 @@ export interface RecentProduct {
 
 interface StoreContextType {
   user: AuthUser | null;
+  userLoading: boolean;
   cartItems: CartItem[];
   cartSubtotal: number;
   cartCount: number;
@@ -108,6 +109,7 @@ const StoreContext = createContext<StoreContextType | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [userLoading, setUserLoading] = useState(true);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartSubtotal, setCartSubtotal] = useState(0);
   const [cartCount, setCartCount] = useState(0);
@@ -159,6 +161,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {
       // ignore
+    } finally {
+      setUserLoading(false);
     }
   }, []);
 
@@ -304,6 +308,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     <StoreContext.Provider
       value={{
         user,
+        userLoading,
         cartItems,
         cartSubtotal,
         cartCount,

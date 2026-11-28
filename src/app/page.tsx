@@ -62,11 +62,15 @@ export default async function HomePage() {
       orderBy: { sortOrder: "asc" },
     }),
     prisma.flashSale.findFirst({
-      where: { isActive: true, endsAt: { gt: new Date() } },
+      where: { isActive: true, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
       orderBy: { endsAt: "asc" },
     }),
     prisma.product.findMany({
-      where: { isActive: true, approvalStatus: "APPROVED" },
+      where: {
+        isActive: true,
+        approvalStatus: "APPROVED",
+        OR: [{ storeId: null }, { store: { status: "APPROVED" } }],
+      },
       include: {
         brand: { select: { name: true, slug: true } },
         category: { select: { name: true, slug: true } },

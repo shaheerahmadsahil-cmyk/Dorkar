@@ -19,16 +19,26 @@ export async function GET(req: NextRequest) {
     const page = Math.max(1, Number(sp.get("page") || 1));
     const limit = Math.min(48, Math.max(1, Number(sp.get("limit") || 20)));
 
-    const where: Prisma.ProductWhereInput = { isActive: true };
+    const now = new Date();
+    const where: Prisma.ProductWhereInput = {
+      isActive: true,
+      approvalStatus: "APPROVED",
+      OR: [{ storeId: null }, { store: { status: "APPROVED" } }],
+    };
 
     if (q) {
-      where.OR = [
-        { name: { contains: q, mode: "insensitive" } },
-        { nameBn: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-        { sku: { contains: q, mode: "insensitive" } },
-        { brand: { name: { contains: q, mode: "insensitive" } } },
-        { category: { name: { contains: q, mode: "insensitive" } } },
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { nameBn: { contains: q, mode: "insensitive" } },
+            { description: { contains: q, mode: "insensitive" } },
+            { sku: { contains: q, mode: "insensitive" } },
+            { brand: { name: { contains: q, mode: "insensitive" } } },
+            { category: { name: { contains: q, mode: "insensitive" } } },
+          ],
+        },
       ];
     }
 
@@ -62,6 +72,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (flashSale || section === "flash-sale") {
+      const activeFlashSale = await prisma.flashSale.findFirst({
+        where: { isActive: true, startsAt: { lte: now }, endsAt: { gt: now } },
+      });
+      if (!activeFlashSale) {
+        return NextResponse.json({ items: [], total: 0, page, totalPages: 0 });
+      }
       where.isFlashSale = true;
     } else if (section === "best-sellers") {
       where.isBestSeller = true;
@@ -78,6 +94,7 @@ export async function GET(req: NextRequest) {
       if (minPrice !== undefined && !Number.isNaN(minPrice)) priceCond.gte = minPrice;
       if (maxPrice !== undefined && !Number.isNaN(maxPrice)) priceCond.lte = maxPrice;
       where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
         {
           OR: [
             { discountPrice: priceCond },

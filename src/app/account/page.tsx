@@ -42,9 +42,11 @@ interface ReviewRecord {
 function AccountInner() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") || "orders";
-  const { user, refreshUser, deliveryAreas, showToast } = useStore();
+  const { user, userLoading, refreshUser, deliveryAreas, showToast } = useStore();
 
   const [tab, setTab] = useState(initialTab);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [orders, setOrders] = useState<OrderItemSummary[]>([]);
   const [addresses, setAddresses] = useState<AddressRecord[]>([]);
   const [wishlist, setWishlist] = useState<ProductCardData[]>([]);
@@ -74,17 +76,42 @@ function AccountInner() {
     if (!user) return;
     setName(user.name);
     setPhone(user.phone || "");
+    setDataLoading(true);
+    setLoadError(null);
 
-    fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
-    fetch("/api/account/addresses").then((r) => r.json()).then((d) => setAddresses(d.addresses || [])).catch(() => {});
-    fetch("/api/wishlist")
-      .then((r) => r.json())
-      .then((d) => setWishlist((d.items || []).map((w: { product: ProductCardData }) => w.product)))
-      .catch(() => {});
-    fetch("/api/account/profile").then((r) => r.json()).then((d) => setReviews(d.reviews || [])).catch(() => {});
-    fetch("/api/notifications").then((r) => r.json()).then((d) => setNotifications(d.notifications || [])).catch(() => {});
-    fetch("/api/returns").then((r) => r.json()).then((d) => setReturns(d.returns || [])).catch(() => {});
+    Promise.all([
+      fetch("/api/orders").then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/account/addresses").then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/wishlist").then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/account/profile").then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/notifications").then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/returns").then((r) => (r.ok ? r.json() : Promise.reject())),
+    ])
+      .then(([ordData, addrData, wishData, profData, notifData, retData]) => {
+        setOrders(ordData.orders || []);
+        setAddresses(addrData.addresses || []);
+        setWishlist((wishData.items || []).map((w: { product: ProductCardData }) => w.product));
+        setReviews(profData.reviews || []);
+        setNotifications(notifData.notifications || []);
+        setReturns(retData.returns || []);
+      })
+      .catch(() => {
+        setLoadError("Some account data could not be loaded. Please refresh to try again.");
+      })
+      .finally(() => {
+        setDataLoading(false);
+      });
   }, [user]);
+
+  if (userLoading) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 py-10 space-y-4">
+        <div className="h-24 rounded-2xl bg-gray-200 animate-pulse" />
+        <div className="h-10 rounded-xl bg-gray-100 animate-pulse w-2/3" />
+        <div className="h-56 rounded-2xl bg-gray-100 animate-pulse" />
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -190,7 +217,20 @@ function AccountInner() {
         ))}
       </div>
 
-      {tab === "orders" && (
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs font-semibold">
+          {loadError}
+        </div>
+      )}
+
+      {dataLoading && (
+        <div className="grid grid-cols-1 gap-3">
+          <div className="h-20 rounded-2xl bg-gray-100 animate-pulse" />
+          <div className="h-20 rounded-2xl bg-gray-100 animate-pulse" />
+        </div>
+      )}
+
+      {!dataLoading && tab === "orders" && (
         <div className="space-y-4">
           {orders.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">

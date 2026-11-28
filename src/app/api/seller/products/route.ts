@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ProductApprovalStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSeller } from "@/lib/auth";
-import { calculateDiscountPercent, slugify } from "@/lib/format";
+import { slugify, validateProductPricing } from "@/lib/format";
 
 export async function GET() {
   try {
@@ -32,9 +32,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const regularPrice = Number(body.regularPrice);
-    const discountPrice = body.discountPrice ? Number(body.discountPrice) : null;
-    const discountPercent = calculateDiscountPercent(regularPrice, discountPrice);
+    const pricing = validateProductPricing({
+      regularPrice: body.regularPrice,
+      discountPrice: body.discountPrice,
+      allowExtremeDiscount: false,
+    });
+    if (!pricing.ok) {
+      return NextResponse.json({ error: pricing.error }, { status: 400 });
+    }
+    const { regularPrice, discountPrice, discountPercent } = pricing;
     const slug = `${slugify(body.name)}-${Math.floor(100 + Math.random() * 900)}`;
 
     const product = await prisma.product.create({
@@ -100,13 +106,26 @@ export async function PATCH(req: NextRequest) {
           : null
         : existing.discountPrice;
 
+    let discountPercent = existing.discountPercent;
+    if (body.regularPrice !== undefined || body.discountPrice !== undefined) {
+      const pricing = validateProductPricing({
+        regularPrice: reg,
+        discountPrice: disc,
+        allowExtremeDiscount: false,
+      });
+      if (!pricing.ok) {
+        return NextResponse.json({ error: pricing.error }, { status: 400 });
+      }
+      discountPercent = pricing.discountPercent;
+    }
+
     const product = await prisma.product.update({
       where: { id: existing.id },
       data: {
         name: body.name ?? existing.name,
         regularPrice: reg,
         discountPrice: disc,
-        discountPercent: calculateDiscountPercent(reg, disc),
+        discountPercent,
         stock: body.stock !== undefined ? Number(body.stock) : existing.stock,
         isActive: body.isActive !== undefined ? Boolean(body.isActive) : existing.isActive,
       },
