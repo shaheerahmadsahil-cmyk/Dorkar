@@ -28,7 +28,7 @@ type SellerTab = "overview" | "products" | "orders" | "messages" | "coupons" | "
 function SellerDashboardInner() {
   const searchParams = useSearchParams();
   const initialTab = (searchParams.get("tab") as SellerTab) || "overview";
-  const { user, showToast } = useStore();
+  const { user, refreshUser, showToast } = useStore();
 
   const [tab, setTab] = useState<SellerTab>(initialTab);
   const [loading, setLoading] = useState(true);
@@ -60,6 +60,9 @@ function SellerDashboardInner() {
   const [pUnit, setPUnit] = useState("1 pc");
   const [pCatId, setPCatId] = useState("");
   const [pImg, setPImg] = useState("");
+  const [pImages, setPImages] = useState<string[]>([]);
+  const [pImgUploading, setPImgUploading] = useState(false);
+  const [pImgError, setPImgError] = useState<string | null>(null);
   const [pDesc, setPDesc] = useState("");
 
   // Withdrawal Form
@@ -119,10 +122,11 @@ function SellerDashboardInner() {
       }
       if (ntRes.ok) setNotifications((await ntRes.json()).notifications || []);
       if (cpRes.ok) setSellerCoupons((await cpRes.json()).coupons || []);
+      await refreshUser();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshUser]);
 
   useEffect(() => {
     if (user?.store) loadAll();
@@ -193,9 +197,20 @@ function SellerDashboardInner() {
         </div>
       )}
 
-      {store?.status === "PENDING" && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs font-semibold">
-          Your store is pending admin approval. Once approved, you can publish products and receive customer orders!
+      {store?.status !== "APPROVED" && store && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs font-semibold flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {store.status === "SUSPENDED"
+              ? "Your store is currently suspended. Contact DORKAR support for assistance."
+              : "Your store is pending admin approval. Once approved, you can publish products and receive customer orders!"}
+          </span>
+          <button
+            type="button"
+            onClick={() => loadAll()}
+            className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-bold shrink-0"
+          >
+            Refresh Status
+          </button>
         </div>
       )}
 
@@ -270,6 +285,12 @@ function SellerDashboardInner() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const finalImages = Array.from(
+                new Set([
+                  ...pImages,
+                  ...(pImg.trim() && (pImg.trim().startsWith("http://") || pImg.trim().startsWith("https://") || pImg.trim().startsWith("/api/media/")) ? [pImg.trim()] : []),
+                ])
+              );
               const res = await fetch("/api/seller/products", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -280,56 +301,159 @@ function SellerDashboardInner() {
                   stock: Number(pStock),
                   unit: pUnit,
                   categoryId: pCatId,
-                  images: pImg ? [pImg] : undefined,
+                  images: finalImages.length > 0 ? finalImages : undefined,
                   description: pDesc || pName,
                 }),
               });
               const d = await res.json();
-              if (!res.ok) showToast(d.error || "Failed", "error");
+              if (!res.ok) showToast(d.error || "Failed to publish product", "error");
               else {
                 showToast("Product published!");
                 setPName("");
                 setPRegPrice("");
                 setPDiscPrice("");
+                setPImg("");
+                setPImages([]);
+                setPImgError(null);
                 setPDesc("");
                 loadAll();
               }
             }}
-            className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3 text-xs"
+            className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 text-xs"
           >
-            <h2 className="font-bold text-base flex items-center gap-1.5"><Plus className="w-4 h-4 text-emerald-700" /> Add Product to Your Store</h2>
+            <h2 className="font-bold text-base flex items-center gap-1.5"><Plus className="w-4 h-4 text-[#16A34A]" /> Add Product to Your Store</h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <input required placeholder="Product Name *" value={pName} onChange={(e) => setPName(e.target.value)} className="px-3 py-2 border rounded-xl col-span-2" />
-              <input required type="number" placeholder="Price (৳) *" value={pRegPrice} onChange={(e) => setPRegPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
-              <input type="number" placeholder="Discount Price" value={pDiscPrice} onChange={(e) => setPDiscPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
+              <input required type="number" placeholder="Regular Price (৳) *" value={pRegPrice} onChange={(e) => setPRegPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
+              <input type="number" placeholder="Sale Price (৳)" value={pDiscPrice} onChange={(e) => setPDiscPrice(e.target.value)} className="px-3 py-2 border rounded-xl" />
               <input required type="number" placeholder="Stock *" value={pStock} onChange={(e) => setPStock(e.target.value)} className="px-3 py-2 border rounded-xl" />
               <input placeholder="Unit (e.g. 1 kg)" value={pUnit} onChange={(e) => setPUnit(e.target.value)} className="px-3 py-2 border rounded-xl" />
               <select value={pCatId} onChange={(e) => setPCatId(e.target.value)} className="px-3 py-2 border rounded-xl bg-white col-span-2">
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
-            <div className="flex gap-2">
-              <input placeholder="Image URL or upload →" value={pImg} onChange={(e) => setPImg(e.target.value)} className="flex-1 px-3 py-2 border rounded-xl" />
-              <label className="cursor-pointer bg-gray-100 hover:bg-gray-200 px-3 py-2 rounded-xl font-bold flex items-center gap-1">
-                <Upload className="w-3.5 h-3.5" /> Upload
+
+            {/* Image URL + Direct Upload + Preview */}
+            <div className="space-y-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <div className="font-bold text-slate-800">Product Images (Upload from Device or Paste Image URL)</div>
+              <div className="flex flex-wrap gap-2">
                 <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const fd = new FormData();
-                    fd.append("file", f);
-                    const r = await fetch("/api/upload", { method: "POST", body: fd });
-                    const d = await r.json();
-                    if (r.ok && d.url) setPImg(d.url);
+                  type="url"
+                  placeholder="https://example.com/product.jpg"
+                  value={pImg}
+                  onChange={(e) => {
+                    setPImg(e.target.value);
+                    setPImgError(null);
                   }}
+                  className="flex-1 min-w-[200px] px-3 py-2 border border-slate-200 rounded-xl bg-white"
                 />
-              </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = pImg.trim();
+                    if (!url) return;
+                    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("/api/media/")) {
+                      setPImgError("Please enter a valid http:// or https:// image URL.");
+                      return;
+                    }
+                    if (!pImages.includes(url)) setPImages((prev) => [...prev, url]);
+                    setPImg("");
+                    setPImgError(null);
+                  }}
+                  className="bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 rounded-xl font-bold"
+                >
+                  Add URL
+                </button>
+                <label className={`cursor-pointer px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 text-white ${pImgUploading ? "bg-slate-400" : "bg-[#16A34A] hover:bg-[#166534]"}`}>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{pImgUploading ? "Uploading..." : "Upload Image"}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={pImgUploading}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      setPImgError(null);
+                      setPImgUploading(true);
+                      try {
+                        const fd = new FormData();
+                        fd.append("file", f);
+                        const r = await fetch("/api/upload", { method: "POST", body: fd });
+                        const d = await r.json();
+                        if (r.ok && d.url) {
+                          setPImages((prev) => (prev.includes(d.url) ? prev : [...prev, d.url]));
+                          showToast("Image uploaded!");
+                        } else {
+                          setPImgError(d.error || "Upload failed");
+                          showToast(d.error || "Upload failed", "error");
+                        }
+                      } catch {
+                        setPImgError("Network error during upload.");
+                      } finally {
+                        setPImgUploading(false);
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {pImgError && <p className="text-red-600 font-semibold">{pImgError}</p>}
+
+              {pImages.length > 0 && (
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {pImages.map((url, idx) => (
+                    <div key={url + idx} className="relative bg-white border border-slate-200 rounded-xl p-1.5 w-24 space-y-1">
+                      <img
+                        src={url}
+                        alt={`Preview ${idx + 1}`}
+                        onError={() => setPImgError("One of the image URLs could not be loaded. Check the URL or upload a file.")}
+                        className="w-20 h-20 object-contain mx-auto rounded"
+                      />
+                      <div className="flex justify-between gap-1 text-[10px] font-bold">
+                        <label className="cursor-pointer text-[#16A34A] hover:underline">
+                          Replace
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!f) return;
+                              setPImgUploading(true);
+                              try {
+                                const fd = new FormData();
+                                fd.append("file", f);
+                                const r = await fetch("/api/upload", { method: "POST", body: fd });
+                                const d = await r.json();
+                                if (r.ok && d.url) {
+                                  setPImages((prev) => prev.map((item, i) => (i === idx ? d.url : item)));
+                                  showToast("Image replaced!");
+                                } else showToast(d.error || "Replace failed", "error");
+                              } finally {
+                                setPImgUploading(false);
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setPImages((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-red-600 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+
             <textarea rows={2} placeholder="Product description" value={pDesc} onChange={(e) => setPDesc(e.target.value)} className="w-full px-3 py-2 border rounded-xl" />
-            <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl">
+            <button type="submit" disabled={pImgUploading} className="bg-[#16A34A] hover:bg-[#166534] disabled:bg-slate-400 text-white font-bold px-5 py-2.5 rounded-xl">
               Publish Product
             </button>
           </form>
@@ -348,7 +472,10 @@ function SellerDashboardInner() {
               <tbody className="divide-y">
                 {products.map((p) => (
                   <tr key={p.id}>
-                    <td className="p-3 font-bold">{p.name}</td>
+                    <td className="p-3 font-bold flex items-center gap-2.5">
+                      <img src={p.images?.[0] || "/images/products/aci-pure-miniket-rice-5kg.svg"} alt={p.name} className="w-9 h-9 rounded-lg object-contain bg-slate-50 border p-0.5 shrink-0" />
+                      <span>{p.name}</span>
+                    </td>
                     <td className="p-3">{p.category?.name}</td>
                     <td className="p-3">{formatBDT(p.discountPrice ?? p.regularPrice)}</td>
                     <td className="p-3">{p.stock}</td>

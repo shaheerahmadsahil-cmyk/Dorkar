@@ -1,16 +1,16 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
+import { prisma } from "./prisma";
 
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/svg+xml"]);
-const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const MAX_SIZE_BYTES = 3 * 1024 * 1024; // 3MB
 
-export async function uploadImageFile(file: File): Promise<{ url: string }> {
-  if (!ALLOWED_TYPES.has(file.type)) {
-    throw new Error("Unsupported image type. Allowed: JPG, PNG, WebP, SVG.");
+export async function uploadImageFile(file: File, userId?: string): Promise<{ url: string }> {
+  const mime = (file.type || "").toLowerCase();
+  if (!ALLOWED_TYPES.has(mime)) {
+    throw new Error("Unsupported image format. Please upload JPG, JPEG, PNG, or WEBP.");
   }
-  if (file.size > MAX_SIZE_BYTES) {
-    throw new Error("Image exceeds 5MB size limit.");
+  if (file.size <= 0 || file.size > MAX_SIZE_BYTES) {
+    throw new Error("Image must be between 1 byte and 3MB.");
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -27,7 +27,7 @@ export async function uploadImageFile(file: File): Promise<{ url: string }> {
     const signature = crypto.createHash("sha1").update(signatureBase).digest("hex");
 
     const formData = new FormData();
-    formData.append("file", new Blob([buffer], { type: file.type }), file.name);
+    formData.append("file", new Blob([buffer], { type: mime }), file.name);
     formData.append("api_key", process.env.CLOUDINARY_API_KEY);
     formData.append("timestamp", timestamp);
     formData.append("signature", signature);
@@ -43,16 +43,17 @@ export async function uploadImageFile(file: File): Promise<{ url: string }> {
     return { url: data.secure_url };
   }
 
-  // Local storage fallback in public/uploads
-  const uploadsDir = path.join(process.cwd(), "public", "uploads");
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
+  // Persistent PostgreSQL MediaAsset storage (works on Vercel serverless & all devices)
+  const asset = await prisma.mediaAsset.create({
+    data: {
+      filename: file.name.slice(0, 120) || "upload.jpg",
+      mimeType: mime === "image/jpg" ? "image/jpeg" : mime,
+      size: file.size,
+      data: buffer,
+      userId: userId || null,
+    },
+    select: { id: true },
+  });
 
-  const ext = path.extname(file.name).toLowerCase() || ".png";
-  const safeName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-  const targetPath = path.join(uploadsDir, safeName);
-  fs.writeFileSync(targetPath, buffer);
-
-  return { url: `/uploads/${safeName}` };
+  return { url: `/api/media/${asset.id}` };
 }

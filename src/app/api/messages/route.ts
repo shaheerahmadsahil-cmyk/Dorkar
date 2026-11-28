@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { conversationId, storeId, productId, text, imageUrl } = parsed.data;
-    if (imageUrl && !imageUrl.startsWith("/uploads/") && !imageUrl.startsWith("https://")) {
+    if (imageUrl && !imageUrl.startsWith("/api/media/") && !imageUrl.startsWith("/uploads/") && !imageUrl.startsWith("https://")) {
       return NextResponse.json({ error: "Invalid attachment URL." }, { status: 400 });
     }
 

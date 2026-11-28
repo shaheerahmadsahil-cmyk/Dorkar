@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     if (!file || !(file instanceof File)) {
       return NextResponse.json({ error: "No image file provided." }, { status: 400 });
     }
-    const result = await uploadImageFile(file);
+    const result = await uploadImageFile(file, user.id);
     return NextResponse.json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Upload failed.";

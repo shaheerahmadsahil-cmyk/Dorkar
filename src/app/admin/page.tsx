@@ -528,29 +528,63 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={async () => {
-                            await fetch("/api/admin/sellers", {
+                            const res = await fetch("/api/admin/sellers", {
                               method: "PATCH",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({ storeId: st.id, isVerified: !st.isVerified }),
                             });
-                            loadAll();
+                            if (!res.ok) {
+                              const d = await res.json().catch(() => ({}));
+                              showToast(d.error || "Failed to update verification", "error");
+                            } else {
+                              showToast(st.isVerified ? "Verification removed" : "Store verified & approved!");
+                              loadAll();
+                            }
                           }}
                           className={`px-2 py-1 rounded-lg font-bold ${st.isVerified ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"}`}
                         >
                           {st.isVerified ? "Verified" : "Verify"}
                         </button>
                       </td>
-                      <td className="p-3">
+                      <td className="p-3 flex items-center gap-2">
+                        {st.status !== "APPROVED" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch("/api/admin/sellers", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ storeId: st.id, status: "APPROVED", isVerified: true }),
+                              });
+                              if (!res.ok) {
+                                const d = await res.json().catch(() => ({}));
+                                showToast(d.error || "Approval failed", "error");
+                              } else {
+                                showToast(`${st.name} approved!`);
+                                loadAll();
+                              }
+                            }}
+                            className="bg-[#16A34A] hover:bg-[#166534] text-white px-2.5 py-1 rounded-lg font-bold"
+                          >
+                            Approve
+                          </button>
+                        )}
                         <select
                           value={st.status}
                           onChange={async (e) => {
-                            await fetch("/api/admin/sellers", {
+                            const nextStatus = e.target.value;
+                            const res = await fetch("/api/admin/sellers", {
                               method: "PATCH",
                               headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ storeId: st.id, status: e.target.value }),
+                              body: JSON.stringify({ storeId: st.id, status: nextStatus }),
                             });
-                            showToast(`Store ${e.target.value}`);
-                            loadAll();
+                            if (!res.ok) {
+                              const d = await res.json().catch(() => ({}));
+                              showToast(d.error || "Status update failed", "error");
+                            } else {
+                              showToast(`Store ${nextStatus}`);
+                              loadAll();
+                            }
                           }}
                           className="px-2 py-1 border rounded-lg bg-white font-semibold"
                         >

@@ -26,10 +26,26 @@ export async function PATCH(req: NextRequest) {
     const admin = await requirePermission("sellers");
     const { storeId, status, isVerified, isFeatured, commissionType, commissionValue } = await req.json();
 
+    if (!storeId) {
+      return NextResponse.json({ error: "Store ID is required." }, { status: 400 });
+    }
+
+    const existing = await prisma.store.findUnique({ where: { id: storeId } });
+    if (!existing) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
+
+    // If Admin verifies a pending store without explicitly passing status, approve it too
+    const nextStatus = status
+      ? (status as StoreStatus)
+      : isVerified === true && existing.status === StoreStatus.PENDING
+      ? StoreStatus.APPROVED
+      : undefined;
+
     const store = await prisma.store.update({
       where: { id: storeId },
       data: {
-        ...(status ? { status: status as StoreStatus } : {}),
+        ...(nextStatus ? { status: nextStatus } : {}),
         ...(isVerified !== undefined ? { isVerified: Boolean(isVerified) } : {}),
         ...(isFeatured !== undefined ? { isFeatured: Boolean(isFeatured) } : {}),
         ...(commissionType ? { commissionType: commissionType as CommissionType } : {}),
