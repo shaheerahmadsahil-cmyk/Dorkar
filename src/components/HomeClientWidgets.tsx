@@ -33,13 +33,13 @@ export function HeroSlider({ banners }: { banners: BannerItem[] }) {
       <div key={active.id} className="relative aspect-[16/9] sm:aspect-[16/7] min-h-[210px] sm:min-h-[320px]">
         <img src={active.imageUrl} alt={active.title} className="w-full h-full object-cover select-none" />
         <div className="absolute inset-0 flex items-center">
-          <div className="px-11 sm:px-16 py-4 sm:py-6 max-w-2xl text-white space-y-2 sm:space-y-3 antialiased">
+          <div className="px-5 sm:px-16 py-4 sm:py-6 max-w-full sm:max-w-2xl text-white space-y-2 sm:space-y-3 antialiased">
             {active.titleBn && (
               <span className="inline-block bg-[#F97316] text-white text-[10px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full">
                 {active.titleBn}
               </span>
             )}
-            <h1 className="text-xl sm:text-4xl lg:text-[42px] font-black leading-tight tracking-tight">
+            <h1 className="text-lg sm:text-4xl lg:text-[42px] font-black leading-tight tracking-tight break-words">
               {active.title}
             </h1>
             {active.subtitle && (
@@ -64,7 +64,7 @@ export function HeroSlider({ banners }: { banners: BannerItem[] }) {
           <button
             type="button"
             onClick={() => setIdx((i) => (i - 1 + banners.length) % banners.length)}
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white text-gray-800 flex items-center justify-center shadow"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white text-gray-800 items-center justify-center shadow"
             aria-label="Previous slide"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -72,7 +72,7 @@ export function HeroSlider({ banners }: { banners: BannerItem[] }) {
           <button
             type="button"
             onClick={() => setIdx((i) => (i + 1) % banners.length)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white text-gray-800 flex items-center justify-center shadow"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white text-gray-800 items-center justify-center shadow"
             aria-label="Next slide"
           >
             <ChevronRight className="w-5 h-5" />

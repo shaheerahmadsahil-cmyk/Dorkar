@@ -130,7 +130,7 @@ export function Header() {
       </div>
 
       {/* Main DORKAR Header */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 lg:gap-4">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Mobile menu trigger */}
           <button
@@ -168,8 +168,8 @@ export function Header() {
           </button>
         </div>
 
-        {/* Search Bar with Category Selector (Full width row on mobile, inline on md+) */}
-        <div ref={searchRef} className="relative order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-2xl min-w-0">
+        {/* Search Bar with Category Selector (Full width row on mobile/tablet, inline on lg+) */}
+        <div ref={searchRef} className="relative order-3 lg:order-2 w-full lg:w-auto lg:flex-1 lg:max-w-2xl min-w-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -181,7 +181,7 @@ export function Header() {
               value={searchCat}
               onChange={(e) => setSearchCat(e.target.value)}
               aria-label="Search category"
-              className="hidden sm:block bg-slate-100 text-[#212326] text-xs font-semibold px-2.5 py-2.5 border-r border-slate-200 max-w-[130px] truncate focus:outline-none"
+              className="hidden sm:block bg-slate-100 text-[#212326] text-xs font-semibold px-2.5 py-2.5 border-r border-slate-200 max-w-[130px] shrink-0 whitespace-nowrap focus:outline-none"
             >
               <option value="">All</option>
               {categories.map((c) => (
@@ -330,7 +330,7 @@ export function Header() {
         </div>
 
         {/* Right Actions: Account, Wishlist, Cart */}
-        <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="order-2 lg:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Account */}
           <div className="relative">
             {user ? (
