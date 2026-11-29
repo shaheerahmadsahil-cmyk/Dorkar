@@ -1,8 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f6f7;
-  --foreground: #212326;
+  --background: #f8fafc;
+  --foreground: #171717;
+  --dorkar-green: #15803d;
+  --dorkar-green-dark: #166534;
+  --dorkar-orange: #f97316;
+  --dorkar-surface: #ffffff;
+  --dorkar-muted: #737373;
+  --dorkar-border: #e5e7eb;
   --amazon-dark: #131921;
   --amazon-secondary: #232f3e;
   --amazon-orange: #ff9900;
@@ -19,10 +25,15 @@
 
 html,
 body {
-  background: #f6f6f7;
-  color: #212326;
+  background: var(--background);
+  color: var(--foreground);
   font-family: var(--font-sans);
   overflow-x: hidden;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--dorkar-orange);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {

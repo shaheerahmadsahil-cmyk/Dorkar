@@ -156,12 +156,12 @@ export default async function HomePage() {
             View All ({categories.length}) →
           </Link>
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 gap-3">
+        <div className="flex overflow-x-auto pb-2 sm:pb-0 sm:grid sm:grid-cols-5 md:grid-cols-7 gap-3">
           {categories.slice(0, 14).map((cat) => (
             <Link
               key={cat.id}
               href={`/categories/${cat.slug}`}
-              className="group bg-white border border-slate-200 hover:border-[#004C3F] hover:shadow-md hover:-translate-y-0.5 rounded-2xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-2"
+              className="group min-w-[104px] sm:min-w-0 shrink-0 bg-white border border-[#E5E7EB] hover:border-[#15803D] hover:shadow-md hover:-translate-y-0.5 rounded-2xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-2"
             >
               <div className="w-12 h-12 rounded-2xl bg-[#F6F6F7] group-hover:bg-[#95BF47]/20 flex items-center justify-center text-2xl transition-colors">
                 {cat.icon || "🛒"}

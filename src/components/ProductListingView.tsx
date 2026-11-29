@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Filter, SlidersHorizontal, Star, X } from "lucide-react";
 import { ProductCard, ProductCardData } from "./ProductCard";
+import { Breadcrumbs } from "./ui/DesignSystem";
 
 interface CategoryOption {
   id: string;
@@ -263,22 +264,29 @@ export function ProductListingView({
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
+      <Breadcrumbs
+        items={[
+          { label: "Products", href: "/products" },
+          ...(title !== "All Superstore Products" ? [{ label: title }] : []),
+        ]}
+      />
+
       {/* Header */}
-      <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
         <div>
-          <h1 className="text-2xl font-black text-gray-900">{title}</h1>
-          {subtitle && <p className="text-sm text-gray-600 mt-0.5">{subtitle}</p>}
-          <p className="text-xs text-emerald-700 font-semibold mt-1">{total} products found</p>
+          <h1 className="text-xl sm:text-2xl font-black text-[#171717]">{title}</h1>
+          {subtitle && <p className="text-xs sm:text-sm text-[#737373] mt-0.5">{subtitle}</p>}
+          <p className="text-xs text-[#15803D] font-bold mt-1">{total} products found</p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setMobileFilters(true)}
-            className="lg:hidden flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-semibold"
+            className="lg:hidden flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#15803D]"
           >
-            <SlidersHorizontal className="w-4 h-4" /> Filters
+            <SlidersHorizontal className="w-4 h-4 text-[#15803D]" /> Filters
           </button>
 
           <select
@@ -287,7 +295,8 @@ export function ProductListingView({
               setSort(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-gray-800"
+            aria-label="Sort products"
+            className="px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold text-[#171717]"
           >
             <option value="popular">Sort: Popularity</option>
             <option value="newest">Sort: Newest</option>
@@ -297,6 +306,61 @@ export function ProductListingView({
           </select>
         </div>
       </div>
+
+      {/* Active Filter Chips */}
+      {(brandSlug || minPrice || maxPrice || inStock || minDiscount || minRating) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-[#737373]">Active Filters:</span>
+          {brandSlug && (
+            <button
+              type="button"
+              onClick={() => setBrandSlug("")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 font-semibold"
+            >
+              Brand: {brandSlug} <X className="w-3 h-3" />
+            </button>
+          )}
+          {(minPrice || maxPrice) && (
+            <button
+              type="button"
+              onClick={() => { setMinPrice(""); setMaxPrice(""); }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 font-semibold"
+            >
+              Price: ৳{minPrice || "0"} – ৳{maxPrice || "∞"} <X className="w-3 h-3" />
+            </button>
+          )}
+          {inStock && (
+            <button
+              type="button"
+              onClick={() => setInStock(false)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 font-semibold"
+            >
+              In Stock <X className="w-3 h-3" />
+            </button>
+          )}
+          {minDiscount && (
+            <button
+              type="button"
+              onClick={() => setMinDiscount("")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-[#F97316] border border-orange-200 font-semibold"
+            >
+              {minDiscount}%+ Off <X className="w-3 h-3" />
+            </button>
+          )}
+          {minRating && (
+            <button
+              type="button"
+              onClick={() => setMinRating("")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold"
+            >
+              {minRating}★+ <X className="w-3 h-3" />
+            </button>
+          )}
+          <button type="button" onClick={resetFilters} className="text-[#F97316] font-bold hover:underline ml-1">
+            Clear All
+          </button>
+        </div>
+      )}
 
       {/* Subcategories Pills */}
       {subcategories.length > 0 && (

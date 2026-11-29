@@ -52,8 +52,8 @@ export function MobileBottomNav() {
 
       <Link
         href={user?.store ? "/seller" : "/sell"}
-        className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-semibold ${
-          isActive("/sell") || isActive("/seller") ? "text-[#16A34A]" : "text-slate-600"
+        className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap ${
+          isActive("/sell") || isActive("/seller") ? "text-[#15803D]" : "text-slate-600"
         }`}
       >
         <PlusCircle className="w-5 h-5" />

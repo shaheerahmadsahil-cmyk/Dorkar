@@ -180,20 +180,21 @@ function AccountInner() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-      <div className="bg-emerald-800 text-white rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#166534] text-white rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-xs">
         <div>
-          <h1 className="text-2xl font-black">{user.name}</h1>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">DORKAR Customer Account</span>
+          <h1 className="text-xl sm:text-2xl font-black mt-0.5">{user.name}</h1>
           <p className="text-xs text-emerald-100">{user.email} • {user.isVerified ? "Verified Account" : "Unverified"}</p>
         </div>
         {user.role === "ADMIN" && (
-          <Link href="/admin" className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-4 py-2 rounded-xl text-xs">
+          <Link href="/admin" className="bg-[#F97316] hover:bg-orange-600 text-white font-bold px-4 py-2 rounded-xl text-xs transition-colors">
             Open Admin Dashboard →
           </Link>
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
+      {/* Responsive Tabs */}
+      <div className="flex overflow-x-auto sm:flex-wrap gap-2 border-b border-[#E5E7EB] pb-3 text-xs font-bold">
         {[
           { id: "orders", label: "Order History", icon: Package },
           { id: "returns", label: "Returns & Refunds", icon: RotateCcw },
@@ -207,8 +208,8 @@ function AccountInner() {
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl transition-colors ${
-              tab === t.id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap shrink-0 transition-colors ${
+              tab === t.id ? "bg-[#15803D] text-white shadow-xs" : "bg-white border border-[#E5E7EB] text-[#171717] hover:bg-neutral-50"
             }`}
           >
             <t.icon className="w-4 h-4" />

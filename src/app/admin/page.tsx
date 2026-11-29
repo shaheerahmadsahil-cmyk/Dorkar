@@ -415,40 +415,43 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3 text-xs font-bold">
-        {[
-          { id: "overview", label: "Dashboard", icon: BarChart3 },
-          { id: "sellers", label: `Seller Management${sellersList.filter((s) => s.status === "PENDING").length > 0 ? ` (${sellersList.filter((s) => s.status === "PENDING").length})` : ""}`, icon: Store },
-          { id: "products", label: "Products", icon: ShoppingBag },
-          { id: "purchases", label: "Purchases", icon: ClipboardList },
-          { id: "orders", label: "Orders", icon: Package },
-          { id: "couriers", label: "Couriers", icon: Truck },
-          { id: "payments", label: "Order Revenues & Refunds", icon: CreditCard },
-          { id: "withdrawals", label: "Withdrawals", icon: Wallet },
-          { id: "returns", label: "Returns", icon: RotateCcw },
-          { id: "disputes", label: "Disputes & Audit", icon: ShieldCheck },
-          { id: "categories", label: "Categories & Brands", icon: Layers },
-          { id: "marketing", label: "Coupons & Banners", icon: Zap },
-          { id: "delivery", label: "Service Coverage", icon: MapPin },
-          { id: "slots", label: "Delivery Time Slots", icon: Clock },
-          { id: "customers", label: "Customers", icon: Users },
-          { id: "users", label: "Users & Staff", icon: Users },
-          { id: "settings", label: "Website Settings", icon: Settings },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as AdminTab)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl transition-colors ${
-              tab === t.id ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-            }`}
-          >
-            <t.icon className="w-4 h-4" />
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* Responsive Sidebar + Main Content */}
+      <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
+        <aside className="bg-white border border-[#E5E7EB] rounded-2xl p-2.5 lg:p-3 flex overflow-x-auto lg:flex-col gap-1.5 text-xs font-bold shadow-xs lg:sticky lg:top-24">
+          {[
+            { id: "overview", label: "Dashboard", icon: BarChart3 },
+            { id: "sellers", label: `Seller Management${sellersList.filter((s) => s.status === "PENDING").length > 0 ? ` (${sellersList.filter((s) => s.status === "PENDING").length})` : ""}`, icon: Store },
+            { id: "products", label: "Products", icon: ShoppingBag },
+            { id: "purchases", label: "Purchases", icon: ClipboardList },
+            { id: "orders", label: "Orders", icon: Package },
+            { id: "couriers", label: "Couriers", icon: Truck },
+            { id: "payments", label: "Order Revenues & Refunds", icon: CreditCard },
+            { id: "withdrawals", label: "Withdrawals", icon: Wallet },
+            { id: "returns", label: "Returns", icon: RotateCcw },
+            { id: "disputes", label: "Disputes & Audit", icon: ShieldCheck },
+            { id: "categories", label: "Categories & Brands", icon: Layers },
+            { id: "marketing", label: "Coupons & Banners", icon: Zap },
+            { id: "delivery", label: "Service Coverage", icon: MapPin },
+            { id: "slots", label: "Delivery Time Slots", icon: Clock },
+            { id: "customers", label: "Customers", icon: Users },
+            { id: "users", label: "Users & Staff", icon: Users },
+            { id: "settings", label: "Website Settings", icon: Settings },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as AdminTab)}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl whitespace-nowrap shrink-0 transition-colors text-left ${
+                tab === t.id ? "bg-[#15803D] text-white shadow-xs" : "text-[#171717] hover:bg-neutral-100"
+              }`}
+            >
+              <t.icon className="w-4 h-4 shrink-0" />
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </aside>
+
+        <div className="min-w-0 space-y-6">
 
       {loading && !analytics ? (
         <div className="py-12 text-center text-sm text-gray-500">Loading admin data...</div>
@@ -1811,6 +1814,8 @@ export default function AdminDashboardPage() {
           )}
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 }

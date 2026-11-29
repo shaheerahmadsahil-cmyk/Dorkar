@@ -48,9 +48,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   };
 
   return (
-    <div className="group bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 hover:border-[#16A34A]/50 transition-all duration-300 flex flex-col">
+    <div className="group bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden shadow-xs hover:shadow-lg hover:-translate-y-0.5 hover:border-[#15803D]/50 transition-all duration-200 flex flex-col">
       {/* Image + Badges */}
-      <div className="relative bg-white aspect-square overflow-hidden p-4 border-b border-slate-100">
+      <div className="relative bg-white aspect-square overflow-hidden p-3.5 sm:p-4 border-b border-[#E5E7EB]/70">
         <Link href={`/products/${product.slug}`} className="block w-full h-full">
           <img
             src={product.images[0] || "/images/products/aci-pure-miniket-rice-5kg.svg"}
@@ -199,7 +199,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(false)}
-              className="flex items-center justify-center gap-1 bg-[#004C3F] hover:bg-[#003b31] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-sm"
+              className="flex items-center justify-center gap-1 bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-xs"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               Add
