@@ -91,6 +91,9 @@ export default function AdminDashboardPage() {
 
   // Data lists
   const [products, setProducts] = useState<any[]>([]);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ ids: string[]; label: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
   const [shipments, setShipments] = useState<any[]>([]);
   const [courierProviders, setCourierProviders] = useState<any[]>([]);
@@ -1251,9 +1254,35 @@ export default function AdminDashboardPage() {
 
               {/* Products Table */}
               <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+                {selectedProductIds.length > 0 && (
+                  <div className="px-4 py-2.5 bg-red-50 border-b border-red-200 flex items-center justify-between text-xs">
+                    <span className="font-bold text-red-800">{selectedProductIds.length} product(s) selected</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteConfirm({
+                          ids: selectedProductIds,
+                          label: `${selectedProductIds.length} selected product(s)`,
+                        })
+                      }
+                      className="bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-1.5 rounded-lg"
+                    >
+                      Delete Selected
+                    </button>
+                  </div>
+                )}
                 <table className="w-full text-xs text-left">
                   <thead className="bg-gray-50 text-gray-600 uppercase">
                     <tr>
+                      <th className="px-4 py-3 w-8">
+                        <input
+                          type="checkbox"
+                          checked={products.length > 0 && selectedProductIds.length === products.length}
+                          onChange={(e) =>
+                            setSelectedProductIds(e.target.checked ? products.map((p) => p.id) : [])
+                          }
+                        />
+                      </th>
                       <th className="px-4 py-3">Product</th>
                       <th className="px-4 py-3">SKU</th>
                       <th className="px-4 py-3">Category</th>
@@ -1264,8 +1293,29 @@ export default function AdminDashboardPage() {
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {products.map((p) => (
-                      <tr key={p.id}>
-                        <td className="px-4 py-3 font-bold text-gray-900">{p.name}</td>
+                      <tr key={p.id} className={!p.isActive ? "bg-gray-50/70 opacity-75" : ""}>
+                        <td className="px-4 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedProductIds.includes(p.id)}
+                            onChange={(e) =>
+                              setSelectedProductIds((prev) =>
+                                e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="px-4 py-3 font-bold text-gray-900">
+                          <div>{p.name}</div>
+                          <div className="text-[11px] font-normal text-gray-500 flex items-center gap-1.5 mt-0.5">
+                            <span>{p.store?.name || "Platform"}</span>
+                            {!p.isActive && (
+                              <span className="px-1.5 py-0.5 rounded bg-gray-200 text-gray-700 font-bold text-[10px]">
+                                Archived
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="px-4 py-3 text-gray-500">{p.sku}</td>
                         <td className="px-4 py-3">{p.category?.name}</td>
                         <td className="px-4 py-3 font-semibold">
@@ -1297,16 +1347,9 @@ export default function AdminDashboardPage() {
                         <td className="px-4 py-3">
                           <button
                             type="button"
-                            onClick={async () => {
-                              const res = await fetch(`/api/admin/products?id=${p.id}`, { method: "DELETE" });
-                              const d = await res.json();
-                              if (!res.ok) showToast(d.error, "error");
-                              else {
-                                showToast("Deleted");
-                                loadAll();
-                              }
-                            }}
+                            onClick={() => setDeleteConfirm({ ids: [p.id], label: p.name })}
                             className="text-red-500 hover:text-red-700"
+                            aria-label={`Delete ${p.name}`}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1316,6 +1359,55 @@ export default function AdminDashboardPage() {
                   </tbody>
                 </table>
               </div>
+
+              {deleteConfirm && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                  <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl">
+                    <h3 className="text-base font-black text-gray-900">Confirm Product Deletion</h3>
+                    <p className="text-gray-600 leading-relaxed">
+                      Are you sure you want to delete <strong>{deleteConfirm.label}</strong>? Products with no order or purchase history will be permanently deleted. Products linked to existing orders will be safely archived instead to preserve order history.
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={deleteBusy}
+                        onClick={() => setDeleteConfirm(null)}
+                        className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleteBusy}
+                        onClick={async () => {
+                          setDeleteBusy(true);
+                          try {
+                            const res = await fetch("/api/admin/products", {
+                              method: "DELETE",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ ids: deleteConfirm.ids }),
+                            });
+                            const d = await res.json().catch(() => ({}));
+                            if (!res.ok) {
+                              showToast(d.error || "Failed to delete product.", "error");
+                            } else {
+                              showToast(d.message || "Product deleted.");
+                              setSelectedProductIds((prev) => prev.filter((id) => !deleteConfirm.ids.includes(id)));
+                              setDeleteConfirm(null);
+                              loadAll();
+                            }
+                          } finally {
+                            setDeleteBusy(false);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+                      >
+                        {deleteBusy ? "Deleting..." : "Confirm Delete"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

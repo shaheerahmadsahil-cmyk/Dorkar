@@ -3,6 +3,7 @@ import { ProductApprovalStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSeller } from "@/lib/auth";
 import { slugify, validateProductPricing } from "@/lib/format";
+import { deleteOrArchiveProduct } from "@/lib/product-delete";
 
 export async function GET() {
   try {
@@ -137,17 +138,87 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  let storeId: string;
   try {
     const { store } = await requireSeller();
+    storeId = store.id;
+  } catch (err) {
+    const code = err instanceof Error && err.message === "FORBIDDEN" ? 403 : 401;
+    return NextResponse.json(
+      { error: code === 403 ? "Seller store required." : "Authentication required." },
+      { status: code }
+    );
+  }
+
+  try {
     const id = req.nextUrl.searchParams.get("id");
-    if (!id) return NextResponse.json({ error: "ID required" }, { status: 400 });
+    const idsParam = req.nextUrl.searchParams.get("ids");
+    const allowArchive = req.nextUrl.searchParams.get("mode") !== "permanent";
+    const body = await req.json().catch(() => ({}));
+    const bodyIds: string[] = Array.isArray(body?.ids) ? body.ids.map(String) : [];
+    const targetIds = Array.from(
+      new Set([
+        ...(id ? [id] : []),
+        ...(idsParam ? idsParam.split(",").map((s) => s.trim()).filter(Boolean) : []),
+        ...bodyIds,
+      ])
+    );
 
-    const existing = await prisma.product.findFirst({ where: { id, storeId: store.id } });
-    if (!existing) return NextResponse.json({ error: "Product not found." }, { status: 404 });
+    if (targetIds.length === 0) {
+      return NextResponse.json({ error: "Product ID is required." }, { status: 400 });
+    }
 
-    await prisma.product.delete({ where: { id: existing.id } });
-    return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "Cannot delete product referenced by orders." }, { status: 400 });
+    // Verify existence & ownership BEFORE deleting any item
+    const products = await prisma.product.findMany({
+      where: { id: { in: targetIds } },
+      select: { id: true, storeId: true },
+    });
+
+    if (targetIds.length === 1) {
+      const found = products[0];
+      if (!found) {
+        return NextResponse.json({ error: "Product not found." }, { status: 404 });
+      }
+      if (found.storeId !== storeId) {
+        return NextResponse.json(
+          { error: "Permission denied: you can only delete products belonging to your own store." },
+          { status: 403 }
+        );
+      }
+      const result = await deleteOrArchiveProduct({ productId: found.id, allowArchive });
+      if (result.status !== 200) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      return NextResponse.json({ ok: true, action: result.action, message: result.message });
+    }
+
+    if (products.length === 0) {
+      return NextResponse.json({ error: "No matching products found." }, { status: 404 });
+    }
+
+    const unauthorized = products.some((p) => p.storeId !== storeId);
+    if (unauthorized) {
+      return NextResponse.json(
+        { error: "Permission denied: you can only delete products belonging to your own store." },
+        { status: 403 }
+      );
+    }
+
+    const results = [];
+    for (const p of products) {
+      const r = await deleteOrArchiveProduct({ productId: p.id, allowArchive: true });
+      results.push({ id: p.id, ...r });
+    }
+    const deletedCount = results.filter((r) => r.action === "DELETED").length;
+    const archivedCount = results.filter((r) => r.action === "ARCHIVED").length;
+    return NextResponse.json({
+      ok: true,
+      deletedCount,
+      archivedCount,
+      message: `Processed ${products.length} product(s): ${deletedCount} permanently deleted, ${archivedCount} archived.`,
+    });
+  } catch (err) {
+    console.error("Seller product delete error:", err);
+    return NextResponse.json({ error: "Failed to delete product due to a server error." }, { status: 500 });
   }
 }

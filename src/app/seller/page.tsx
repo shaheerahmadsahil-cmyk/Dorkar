@@ -38,6 +38,8 @@ function SellerDashboardInner() {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
+  const [sellerDeleteTarget, setSellerDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [sellerDeleteBusy, setSellerDeleteBusy] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -786,10 +788,17 @@ function SellerDashboardInner() {
               </thead>
               <tbody className="divide-y">
                 {products.map((p) => (
-                  <tr key={p.id}>
+                  <tr key={p.id} className={!p.isActive ? "bg-gray-50/70 opacity-75" : ""}>
                     <td className="p-3 font-bold flex items-center gap-2.5">
                       <img src={p.images?.[0] || "/images/products/aci-pure-miniket-rice-5kg.svg"} alt={p.name} className="w-9 h-9 rounded-lg object-contain bg-slate-50 border p-0.5 shrink-0" />
-                      <span>{p.name}</span>
+                      <div>
+                        <span>{p.name}</span>
+                        {!p.isActive && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-gray-200 text-gray-700 font-bold text-[10px]">
+                            Archived
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3">{p.category?.name}</td>
                     <td className="p-3">{formatBDT(p.discountPrice ?? p.regularPrice)}</td>
@@ -797,11 +806,9 @@ function SellerDashboardInner() {
                     <td className="p-3">
                       <button
                         type="button"
-                        onClick={async () => {
-                          await fetch(`/api/seller/products?id=${p.id}`, { method: "DELETE" });
-                          loadAll();
-                        }}
-                        className="text-red-500"
+                        onClick={() => setSellerDeleteTarget({ id: p.id, name: p.name })}
+                        className="text-red-500 hover:text-red-700"
+                        aria-label={`Delete ${p.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -811,6 +818,52 @@ function SellerDashboardInner() {
               </tbody>
             </table>
           </div>
+
+          {sellerDeleteTarget && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl">
+                <h3 className="text-base font-black text-gray-900">Delete Product</h3>
+                <p className="text-gray-600 leading-relaxed">
+                  Are you sure you want to delete <strong>{sellerDeleteTarget.name}</strong>? If this product is linked to existing orders, it will be safely archived and removed from sale while keeping order history intact.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={sellerDeleteBusy}
+                    onClick={() => setSellerDeleteTarget(null)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sellerDeleteBusy}
+                    onClick={async () => {
+                      setSellerDeleteBusy(true);
+                      try {
+                        const res = await fetch(`/api/seller/products?id=${sellerDeleteTarget.id}`, {
+                          method: "DELETE",
+                        });
+                        const d = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                          showToast(d.error || "Failed to delete product.", "error");
+                        } else {
+                          showToast(d.message || "Product deleted.");
+                          setSellerDeleteTarget(null);
+                          loadAll();
+                        }
+                      } finally {
+                        setSellerDeleteBusy(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+                  >
+                    {sellerDeleteBusy ? "Deleting..." : "Confirm Delete"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

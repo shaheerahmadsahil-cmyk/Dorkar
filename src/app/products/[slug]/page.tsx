@@ -18,6 +18,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           id: true,
           name: true,
           slug: true,
+          status: true,
           isVerified: true,
           owner: { select: { lastActiveAt: true } },
         },
@@ -29,7 +30,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     },
   });
 
-  if (!product) notFound();
+  if (!product || !product.isActive || product.approvalStatus !== "APPROVED" || (product.store && product.store.status !== "APPROVED")) {
+    notFound();
+  }
 
   const [relatedProducts, frequentlyBoughtTogether] = await Promise.all([
     prisma.product.findMany({

@@ -1,27 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { slugify, validateProductPricing } from "@/lib/format";
+import { deleteOrArchiveProduct } from "@/lib/product-delete";
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requirePermission("products");
     const products = await prisma.product.findMany({
       include: {
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true } },
+        store: { select: { id: true, name: true, slug: true } },
       },
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json({ products });
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  } catch (err) {
+    const code = err instanceof Error && err.message === "FORBIDDEN" ? 403 : 401;
+    return NextResponse.json({ error: code === 403 ? "Forbidden" : "Unauthorized" }, { status: code });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requirePermission("products");
     const body = await req.json();
     const pricing = validateProductPricing({
       regularPrice: body.regularPrice,
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requirePermission("products");
     const body = await req.json();
     if (!body.id) return NextResponse.json({ error: "Product ID required." }, { status: 400 });
 
@@ -131,12 +134,53 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requirePermission("products");
+  } catch (err) {
+    const code = err instanceof Error && err.message === "FORBIDDEN" ? 403 : 401;
+    return NextResponse.json({ error: code === 403 ? "Permission denied." : "Authentication required." }, { status: code });
+  }
+
+  try {
     const id = req.nextUrl.searchParams.get("id");
-    if (!id) return NextResponse.json({ error: "Product ID required." }, { status: 400 });
-    await prisma.product.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "Cannot delete product (it may be referenced by existing orders). Deactivate it instead." }, { status: 400 });
+    const idsParam = req.nextUrl.searchParams.get("ids");
+    const allowArchive = req.nextUrl.searchParams.get("mode") !== "permanent";
+    const body = await req.json().catch(() => ({}));
+    const bodyIds: string[] = Array.isArray(body?.ids) ? body.ids.map(String) : [];
+    const targetIds = Array.from(
+      new Set([
+        ...(id ? [id] : []),
+        ...(idsParam ? idsParam.split(",").map((s) => s.trim()).filter(Boolean) : []),
+        ...bodyIds,
+      ])
+    );
+
+    if (targetIds.length === 0) {
+      return NextResponse.json({ error: "Product ID is required." }, { status: 400 });
+    }
+
+    if (targetIds.length === 1) {
+      const result = await deleteOrArchiveProduct({ productId: targetIds[0], allowArchive });
+      if (result.status !== 200) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      return NextResponse.json({ ok: true, action: result.action, message: result.message });
+    }
+
+    const results = [];
+    for (const pid of targetIds) {
+      const r = await deleteOrArchiveProduct({ productId: pid, allowArchive: true });
+      results.push({ id: pid, ...r });
+    }
+    const deletedCount = results.filter((r) => r.action === "DELETED").length;
+    const archivedCount = results.filter((r) => r.action === "ARCHIVED").length;
+    return NextResponse.json({
+      ok: true,
+      deletedCount,
+      archivedCount,
+      message: `Processed ${targetIds.length} product(s): ${deletedCount} permanently deleted, ${archivedCount} archived.`,
+    });
+  } catch (err) {
+    console.error("Admin product delete error:", err);
+    return NextResponse.json({ error: "Failed to delete product due to a server error." }, { status: 500 });
   }
 }
