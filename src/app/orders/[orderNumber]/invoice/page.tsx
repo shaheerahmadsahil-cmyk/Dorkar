@@ -29,8 +29,11 @@ export default async function OrderInvoicePage({ params }: { params: Promise<{ o
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 border-b border-gray-200 pb-5 sm:pb-6">
           <div className="min-w-0">
-            <div className="text-xl sm:text-2xl font-black text-emerald-700">দরকার • DORKAR</div>
-            <p className="text-xs text-gray-500 mt-1">Bangladesh&apos;s Premium Online Superstore</p>
+            <img
+              src="/images/dorkar-logo.png"
+              alt="Dorkar — Bangladesh Marketplace"
+              className="h-10 sm:h-11 w-auto object-contain mb-1.5"
+            />
             <p className="text-xs text-gray-500">House 18, Road 27, Dhanmondi, Dhaka 1209</p>
             <p className="text-xs text-gray-500 break-words">Hotline: +880 9612-345678 • support@dorkar.com.bd</p>
           </div>

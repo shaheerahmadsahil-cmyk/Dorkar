@@ -142,17 +142,12 @@ export function Header() {
         </button>
 
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#004C3F] to-[#166534] flex items-center justify-center shadow-sm border border-[#95BF47]/50">
-            <span className="text-white font-black text-lg leading-none">দ</span>
-          </div>
-          <div className="leading-tight">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-black tracking-tight text-white">দরকার</span>
-              <span className="text-xs font-extrabold tracking-widest text-[#FF9900] uppercase">DORKAR</span>
-            </div>
-            <p className="text-[10px] text-slate-300 font-medium hidden sm:block">Bangladesh Marketplace</p>
-          </div>
+        <Link href="/" className="flex items-center shrink-0 bg-white rounded-xl px-2.5 py-1 shadow-sm border border-white/80">
+          <img
+            src="/images/dorkar-logo.png"
+            alt="Dorkar — Bangladesh Marketplace"
+            className="h-8 sm:h-9 w-auto object-contain"
+          />
         </Link>
 
         {/* Delivery Location Selector */}

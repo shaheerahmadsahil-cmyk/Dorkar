@@ -176,8 +176,12 @@ export default function AuthLoginPage() {
   return (
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-gray-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
-        <div className="text-center space-y-1">
-          <div className="text-2xl font-black text-emerald-700">দরকার • DORKAR</div>
+        <div className="text-center space-y-2">
+          <img
+            src="/images/dorkar-logo.png"
+            alt="Dorkar — Bangladesh Marketplace"
+            className="h-11 w-auto object-contain mx-auto"
+          />
           <h1 className="text-lg font-bold text-gray-900">
             {mode === "login" && "Sign In to Your Account"}
             {mode === "register" && "Create Customer Account"}

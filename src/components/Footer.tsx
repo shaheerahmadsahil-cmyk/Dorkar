@@ -97,10 +97,13 @@ export function Footer() {
       {/* Links */}
       <div className="max-w-7xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
         <div className="col-span-2 md:col-span-1 space-y-3">
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-400">দরকার</span>
-            <span className="text-xs font-extrabold text-orange-400 tracking-widest">DORKAR</span>
-          </div>
+          <Link href="/" className="inline-flex items-center bg-white rounded-xl px-3 py-1.5 shadow-sm">
+            <img
+              src="/images/dorkar-logo.png"
+              alt="Dorkar — Bangladesh Marketplace"
+              className="h-9 w-auto object-contain"
+            />
+          </Link>
           <p className="text-xs text-gray-400 leading-relaxed">
             Bangladesh&apos;s trusted online superstore delivering fresh groceries, fish, meat, dairy, baby care, and household essentials.
           </p>
