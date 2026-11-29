@@ -3,6 +3,7 @@ import { OrderStatus, PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth";
 import { refundSslCommerzTransaction } from "@/lib/payments";
+import { restoreOrderStockTx } from "@/lib/order-lifecycle";
 
 export async function GET() {
   try {
@@ -11,6 +12,14 @@ export async function GET() {
       include: {
         order: {
           select: { orderNumber: true, customerName: true, paymentMethod: true, status: true },
+        },
+        masterCheckout: {
+          select: {
+            checkoutNumber: true,
+            paymentMethod: true,
+            paymentStatus: true,
+            orders: { select: { orderNumber: true, customerName: true, status: true } },
+          },
         },
       },
       orderBy: { createdAt: "desc" },
@@ -29,7 +38,10 @@ export async function POST(req: NextRequest) {
 
     const txRecord = await prisma.paymentTransaction.findUnique({
       where: { id: transactionId },
-      include: { order: true },
+      include: {
+        order: true,
+        masterCheckout: { include: { orders: true } },
+      },
     });
     if (!txRecord) {
       return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
@@ -43,19 +55,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid refund amount." }, { status: 400 });
     }
 
+    const refNumber = txRecord.order?.orderNumber || txRecord.masterCheckout?.checkoutNumber || txRecord.tranId;
     let refundRefId = `MANUAL-REF-${Date.now()}`;
     if (txRecord.gateway === "SSLCOMMERZ" && txRecord.bankTranId) {
       const gwRefund = await refundSslCommerzTransaction({
         bankTranId: txRecord.bankTranId,
         refundAmount: amount,
         refundRemarks: reason || "Customer refund",
-        refeId: `REF-${txRecord.order.orderNumber}`,
+        refeId: `REF-${refNumber}`,
       });
       if (!gwRefund.ok) {
         return NextResponse.json({ error: gwRefund.error }, { status: 400 });
       }
       refundRefId = gwRefund.refundRefId;
     }
+
+    const targetOrders = txRecord.order
+      ? [txRecord.order]
+      : txRecord.masterCheckout?.orders || [];
 
     await prisma.$transaction(async (tx) => {
       await tx.paymentTransaction.update({
@@ -66,28 +83,45 @@ export async function POST(req: NextRequest) {
           refundAmount: amount,
         },
       });
-      await tx.order.update({
-        where: { id: txRecord.orderId },
-        data: {
-          paymentStatus: PaymentStatus.REFUNDED,
-          status: OrderStatus.REFUNDED,
-          statusHistory: {
-            create: {
-              status: OrderStatus.REFUNDED,
-              note: `Refunded ৳${amount} (Ref: ${refundRefId})`,
-              updatedBy: admin.email,
+
+      if (txRecord.masterCheckoutId) {
+        await tx.masterCheckout.update({
+          where: { id: txRecord.masterCheckoutId },
+          data: { paymentStatus: PaymentStatus.REFUNDED },
+        });
+      }
+
+      for (const ord of targetOrders) {
+        await tx.order.update({
+          where: { id: ord.id },
+          data: {
+            paymentStatus: PaymentStatus.REFUNDED,
+            status: OrderStatus.REFUNDED,
+            statusHistory: {
+              create: {
+                status: OrderStatus.REFUNDED,
+                note: `Refunded ৳${amount} (Ref: ${refundRefId})`,
+                updatedBy: admin.email,
+              },
             },
           },
-        },
-      });
-      if (txRecord.order.userId) {
+        });
+        await restoreOrderStockTx(tx, ord.id);
+        await tx.sellerTransaction.updateMany({
+          where: { orderId: ord.id },
+          data: { status: "REVERSED" },
+        });
+      }
+
+      const notifyUserId = txRecord.order?.userId || txRecord.masterCheckout?.userId;
+      if (notifyUserId) {
         await tx.notification.create({
           data: {
-            userId: txRecord.order.userId,
-            title: `Refund Processed (${txRecord.order.orderNumber})`,
+            userId: notifyUserId,
+            title: `Refund Processed (${refNumber})`,
             message: `৳${amount} has been refunded for your order.`,
             type: "PAYMENT",
-            link: `/track-order?orderNumber=${txRecord.order.orderNumber}`,
+            link: `/track-order?orderNumber=${refNumber}`,
           },
         });
       }

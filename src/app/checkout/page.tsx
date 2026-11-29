@@ -39,6 +39,11 @@ export default function CheckoutPage() {
   const [discountAmount, setDiscountAmount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `chk-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   useEffect(() => {
     if (user) {
@@ -148,6 +153,7 @@ export default function CheckoutPage() {
           deliverySlot,
           paymentMethod,
           couponCode: appliedCoupon || undefined,
+          idempotencyKey,
         }),
       });
       const data = await res.json();

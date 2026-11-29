@@ -494,10 +494,34 @@ model Coupon {
   store Store? @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
+model MasterCheckout {
+  id               String        @id @default(cuid())
+  checkoutNumber   String        @unique
+  idempotencyKey   String?       @unique
+  userId           String?
+  paymentMethod    PaymentMethod @default(COD)
+  paymentStatus    PaymentStatus @default(UNPAID)
+  paymentReference String?
+  subtotal         Float
+  discountAmount   Float         @default(0)
+  deliveryCharge   Float         @default(0)
+  totalAmount      Float
+  couponCode       String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  orders              Order[]
+  paymentTransactions PaymentTransaction[]
+
+  @@index([userId])
+  @@index([checkoutNumber])
+}
+
 model Order {
   id                   String        @id @default(cuid())
   orderNumber          String        @unique
   checkoutGroupId      String?
+  masterCheckoutId     String?
   userId               String?
   storeId              String?
   customerName         String
@@ -518,9 +542,12 @@ model Order {
   totalAmount          Float
   couponCode           String?
   status               OrderStatus   @default(PENDING)
+  stockDeducted        Boolean       @default(true)
+  stockRestored        Boolean       @default(false)
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
+  masterCheckout      MasterCheckout?      @relation(fields: [masterCheckoutId], references: [id], onDelete: SetNull)
   user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
   store               Store?               @relation(fields: [storeId], references: [id], onDelete: SetNull)
   items               OrderItem[]
@@ -534,6 +561,7 @@ model Order {
   @@index([userId])
   @@index([storeId])
   @@index([checkoutGroupId])
+  @@index([masterCheckoutId])
   @@index([orderNumber])
   @@index([status])
 }
@@ -567,25 +595,28 @@ model OrderStatusHistory {
 }
 
 model PaymentTransaction {
-  id           String        @id @default(cuid())
-  orderId      String
-  gateway      String
-  tranId       String        @unique
-  valId        String?
-  bankTranId   String?
-  amount       Float
-  currency     String        @default("BDT")
-  status       PaymentStatus @default(PENDING_GATEWAY)
-  ipnVerified  Boolean       @default(false)
-  rawResponse  Json?
-  refundRefId  String?
-  refundAmount Float?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id               String        @id @default(cuid())
+  orderId          String?
+  masterCheckoutId String?
+  gateway          String
+  tranId           String        @unique
+  valId            String?
+  bankTranId       String?
+  amount           Float
+  currency         String        @default("BDT")
+  status           PaymentStatus @default(PENDING_GATEWAY)
+  ipnVerified      Boolean       @default(false)
+  rawResponse      Json?
+  refundRefId      String?
+  refundAmount     Float?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order          Order?          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  masterCheckout MasterCheckout? @relation(fields: [masterCheckoutId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+  @@index([masterCheckoutId])
 }
 
 model CourierShipment {

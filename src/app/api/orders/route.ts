@@ -3,10 +3,11 @@ import { z } from "zod";
 import crypto from "crypto";
 import { OrderStatus, PaymentMethod, PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getCartSessionId, getCurrentUser } from "@/lib/auth";
+import { getCartSessionId, getCurrentUser, isAdminRole } from "@/lib/auth";
 import { initiateOnlinePayment } from "@/lib/payments";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { dispatchNotification } from "@/lib/notifications";
+import { canTransitionOrderStatus, restoreOrderStockTx } from "@/lib/order-lifecycle";
 
 const checkoutSchema = z.object({
   customerName: z.string().min(2),
@@ -20,11 +21,13 @@ const checkoutSchema = z.object({
   deliverySlot: z.string().min(3),
   paymentMethod: z.nativeEnum(PaymentMethod),
   couponCode: z.string().optional(),
+  idempotencyKey: z.string().max(100).optional(),
 });
 
 export async function GET(req: NextRequest) {
   try {
     const orderNumber = req.nextUrl.searchParams.get("orderNumber")?.trim();
+    const phoneParam = req.nextUrl.searchParams.get("phone")?.replace(/\D/g, "") || "";
     const user = await getCurrentUser();
 
     if (orderNumber) {
@@ -32,16 +35,68 @@ export async function GET(req: NextRequest) {
         where: { orderNumber },
         include: {
           items: true,
-          store: { select: { name: true, slug: true } },
+          store: { select: { id: true, name: true, slug: true, ownerId: true } },
           statusHistory: { orderBy: { createdAt: "asc" } },
           courierShipments: { orderBy: { createdAt: "desc" } },
           paymentTransactions: { orderBy: { createdAt: "desc" } },
+          masterCheckout: {
+            include: {
+              orders: {
+                select: {
+                  id: true,
+                  orderNumber: true,
+                  status: true,
+                  paymentStatus: true,
+                  subtotal: true,
+                  discountAmount: true,
+                  deliveryCharge: true,
+                  totalAmount: true,
+                  store: { select: { name: true, slug: true } },
+                  items: true,
+                },
+                orderBy: { createdAt: "asc" },
+              },
+              paymentTransactions: { orderBy: { createdAt: "desc" } },
+            },
+          },
         },
       });
       if (!order) {
         return NextResponse.json({ error: "Order not found." }, { status: 404 });
       }
-      return NextResponse.json({ order });
+
+      const isAdmin = user ? isAdminRole(user.role) : false;
+      const isOrderOwner = Boolean(user && order.userId && order.userId === user.id);
+      const isStoreOwner = Boolean(user && order.store?.ownerId && order.store.ownerId === user.id);
+      const orderPhoneDigits = order.customerPhone.replace(/\D/g, "");
+      const phoneMatches = Boolean(
+        phoneParam.length >= 6 &&
+          (orderPhoneDigits === phoneParam || orderPhoneDigits.endsWith(phoneParam))
+      );
+
+      if (!isAdmin && !isOrderOwner && !isStoreOwner && !phoneMatches) {
+        // Public non-PII tracking summary only
+        return NextResponse.json({
+          limitedView: true,
+          order: {
+            orderNumber: order.orderNumber,
+            status: order.status,
+            paymentMethod: order.paymentMethod,
+            paymentStatus: order.paymentStatus,
+            deliverySlot: order.deliverySlot,
+            createdAt: order.createdAt,
+            store: order.store ? { name: order.store.name, slug: order.store.slug } : null,
+            statusHistory: order.statusHistory.map((h) => ({
+              id: h.id,
+              status: h.status,
+              note: h.note,
+              createdAt: h.createdAt,
+            })),
+          },
+        });
+      }
+
+      return NextResponse.json({ order, limitedView: false });
     }
 
     if (!user) {
@@ -55,6 +110,23 @@ export async function GET(req: NextRequest) {
         store: { select: { name: true, slug: true } },
         statusHistory: { orderBy: { createdAt: "asc" } },
         courierShipments: { orderBy: { createdAt: "desc" } },
+        masterCheckout: {
+          select: {
+            id: true,
+            checkoutNumber: true,
+            totalAmount: true,
+            paymentStatus: true,
+            orders: {
+              select: {
+                id: true,
+                orderNumber: true,
+                status: true,
+                totalAmount: true,
+                store: { select: { name: true, slug: true } },
+              },
+            },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -84,6 +156,23 @@ export async function POST(req: NextRequest) {
     const user = await getCurrentUser();
     const sessionId = await getCartSessionId();
 
+    // Idempotency check to prevent duplicate order submissions
+    if (data.idempotencyKey) {
+      const existingMaster = await prisma.masterCheckout.findUnique({
+        where: { idempotencyKey: data.idempotencyKey },
+        include: { orders: { include: { items: true } } },
+      });
+      if (existingMaster && existingMaster.orders.length > 0) {
+        return NextResponse.json({
+          order: existingMaster.orders[0],
+          orders: existingMaster.orders,
+          masterCheckout: existingMaster,
+          duplicate: true,
+          message: "Order already submitted.",
+        });
+      }
+    }
+
     if (!user && !sessionId) {
       return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
     }
@@ -106,8 +195,11 @@ export async function POST(req: NextRequest) {
 
     let grandSubtotal = 0;
     for (const item of cartItems) {
-      if (!item.product.isActive) {
+      if (!item.product.isActive || item.product.approvalStatus !== "APPROVED") {
         return NextResponse.json({ error: `${item.product.name} is no longer available.` }, { status: 400 });
+      }
+      if (item.product.store && item.product.store.status !== "APPROVED") {
+        return NextResponse.json({ error: `${item.product.store.name} is currently unavailable.` }, { status: 400 });
       }
       if (item.product.stock < item.quantity) {
         return NextResponse.json(
@@ -158,49 +250,79 @@ export async function POST(req: NextRequest) {
       groups.set(key, list);
     }
 
-    // Coupon discount
+    // Server-side coupon validation
     let totalDiscount = 0;
     let appliedCouponCode: string | null = null;
+    let couponFreeDelivery = false;
     if (data.couponCode && data.couponCode.trim()) {
+      const now = new Date();
       const coupon = await prisma.coupon.findUnique({
         where: { code: data.couponCode.trim().toUpperCase() },
       });
       if (
         coupon &&
         coupon.isActive &&
-        (!coupon.expiresAt || coupon.expiresAt >= new Date()) &&
+        (!coupon.startsAt || coupon.startsAt <= now) &&
+        (!coupon.expiresAt || coupon.expiresAt >= now) &&
         (!coupon.usageLimit || coupon.usedCount < coupon.usageLimit) &&
         grandSubtotal >= coupon.minOrderAmount
       ) {
-        if (coupon.discountType === "PERCENTAGE") {
-          totalDiscount = (grandSubtotal * coupon.discountValue) / 100;
-          if (coupon.maxDiscount && totalDiscount > coupon.maxDiscount) {
-            totalDiscount = coupon.maxDiscount;
-          }
-        } else {
-          totalDiscount = coupon.discountValue;
+        let withinPerUserLimit = true;
+        if (coupon.perUserLimit && user) {
+          const userUsedCount = await prisma.order.count({
+            where: { userId: user.id, couponCode: coupon.code, status: { not: OrderStatus.CANCELLED } },
+          });
+          if (userUsedCount >= coupon.perUserLimit) withinPerUserLimit = false;
         }
-        totalDiscount = Math.min(grandSubtotal, Math.round(totalDiscount));
-        appliedCouponCode = coupon.code;
+        if (withinPerUserLimit) {
+          const eligibleSubtotal = coupon.storeId
+            ? cartItems
+                .filter((i) => i.product.storeId === coupon.storeId)
+                .reduce((s, i) => s + (i.product.discountPrice ?? i.product.regularPrice) * i.quantity, 0)
+            : grandSubtotal;
+
+          if (eligibleSubtotal > 0) {
+            if (coupon.discountType === "PERCENTAGE") {
+              totalDiscount = (eligibleSubtotal * coupon.discountValue) / 100;
+              if (coupon.maxDiscount && totalDiscount > coupon.maxDiscount) {
+                totalDiscount = coupon.maxDiscount;
+              }
+            } else {
+              totalDiscount = coupon.discountValue;
+            }
+            totalDiscount = Math.min(eligibleSubtotal, Math.round(totalDiscount));
+            couponFreeDelivery = coupon.isFreeDelivery;
+            appliedCouponCode = coupon.code;
+          }
+        }
       }
     }
 
     const checkoutGroupId = `GRP-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const baseDate = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const primaryOrderNumber = `DRK-${baseDate}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const primaryOrderNumber = `DRK-${baseDate}-${crypto.randomInt(1000, 9999)}`;
 
     // Compute per-seller totals
     const groupEntries = Array.from(groups.entries());
     let grandTotalPayable = 0;
+    let grandDeliveryCharge = 0;
+    let remainingDiscount = totalDiscount;
+
     const preparedOrders = groupEntries.map(([storeKey, items], idx) => {
       const store = items[0].product.store;
       const subtotal = items.reduce((s, i) => s + (i.product.discountPrice ?? i.product.regularPrice) * i.quantity, 0);
+      const isLast = idx === groupEntries.length - 1;
       const shareRatio = grandSubtotal > 0 ? subtotal / grandSubtotal : 1;
-      const discountAmount = Math.round(totalDiscount * shareRatio);
+      const discountAmount = isLast
+        ? Math.min(subtotal, Math.max(0, remainingDiscount))
+        : Math.min(subtotal, Math.round(totalDiscount * shareRatio));
+      remainingDiscount = Math.max(0, remainingDiscount - discountAmount);
+
       const baseFee = store ? store.shippingFee : areaRule ? areaRule.deliveryCharge : 80;
       const freeMin = store ? store.freeShippingMin : areaRule ? areaRule.freeDeliveryMin : 1500;
-      const deliveryCharge = subtotal >= freeMin ? 0 : baseFee;
+      const deliveryCharge = couponFreeDelivery || subtotal >= freeMin ? 0 : baseFee;
       const totalAmount = Math.max(0, Math.round(subtotal - discountAmount + deliveryCharge));
+      grandDeliveryCharge += deliveryCharge;
       grandTotalPayable += totalAmount;
 
       // Commission calculation
@@ -252,15 +374,24 @@ export async function POST(req: NextRequest) {
       gatewayName = paymentInit.gateway;
     }
 
-    const createdOrders = await prisma.$transaction(async (tx) => {
+    const { masterCheckout, createdOrders } = await prisma.$transaction(async (tx) => {
+      // Atomic conditional stock decrement to prevent overselling
       for (const item of cartItems) {
-        await tx.product.update({
-          where: { id: item.productId },
+        const updated = await tx.product.updateMany({
+          where: {
+            id: item.productId,
+            isActive: true,
+            approvalStatus: "APPROVED",
+            stock: { gte: item.quantity },
+          },
           data: {
             stock: { decrement: item.quantity },
             soldCount: { increment: item.quantity },
           },
         });
+        if (updated.count === 0) {
+          throw new Error(`INSUFFICIENT_STOCK:${item.product.name}`);
+        }
       }
 
       if (appliedCouponCode) {
@@ -270,12 +401,45 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      const master = await tx.masterCheckout.create({
+        data: {
+          checkoutNumber: primaryOrderNumber,
+          idempotencyKey: data.idempotencyKey || null,
+          userId: user?.id ?? null,
+          paymentMethod: data.paymentMethod,
+          paymentStatus:
+            data.paymentMethod === PaymentMethod.COD
+              ? PaymentStatus.UNPAID
+              : PaymentStatus.PENDING_GATEWAY,
+          paymentReference,
+          subtotal: grandSubtotal,
+          discountAmount: totalDiscount,
+          deliveryCharge: grandDeliveryCharge,
+          totalAmount: grandTotalPayable,
+          couponCode: appliedCouponCode,
+        },
+      });
+
+      if (data.paymentMethod !== PaymentMethod.COD) {
+        await tx.paymentTransaction.create({
+          data: {
+            masterCheckoutId: master.id,
+            gateway: gatewayName,
+            tranId: primaryOrderNumber,
+            amount: grandTotalPayable,
+            currency: "BDT",
+            status: PaymentStatus.PENDING_GATEWAY,
+          },
+        });
+      }
+
       const results = [];
       for (const entry of preparedOrders) {
         const created = await tx.order.create({
           data: {
             orderNumber: entry.orderNumber,
             checkoutGroupId,
+            masterCheckoutId: master.id,
             userId: user?.id ?? null,
             storeId: entry.store?.id ?? null,
             customerName: data.customerName.trim(),
@@ -299,6 +463,8 @@ export async function POST(req: NextRequest) {
             totalAmount: entry.totalAmount,
             couponCode: appliedCouponCode,
             status: OrderStatus.PENDING,
+            stockDeducted: true,
+            stockRestored: false,
             items: {
               create: entry.items.map((item) => {
                 const price = item.product.discountPrice ?? item.product.regularPrice;
@@ -323,18 +489,20 @@ export async function POST(req: NextRequest) {
                 updatedBy: user?.email ?? "Guest",
               },
             },
-            paymentTransactions: {
-              create: {
-                gateway: gatewayName,
-                tranId: entry.orderNumber,
-                amount: entry.totalAmount,
-                currency: "BDT",
-                status:
-                  data.paymentMethod === PaymentMethod.COD
-                    ? PaymentStatus.UNPAID
-                    : PaymentStatus.PENDING_GATEWAY,
-              },
-            },
+            ...(data.paymentMethod === PaymentMethod.COD
+              ? {
+                  paymentTransactions: {
+                    create: {
+                      masterCheckoutId: master.id,
+                      gateway: "COD",
+                      tranId: entry.orderNumber,
+                      amount: entry.totalAmount,
+                      currency: "BDT",
+                      status: PaymentStatus.UNPAID,
+                    },
+                  },
+                }
+              : {}),
             ...(entry.store
               ? {
                   sellerTransaction: {
@@ -358,10 +526,9 @@ export async function POST(req: NextRequest) {
         where: user ? { userId: user.id } : { sessionId: sessionId! },
       });
 
-      return results;
+      return { masterCheckout: master, createdOrders: results };
     });
 
-    // Dispatch instant notifications to Customer and every Seller
     if (user) {
       await dispatchNotification({
         userId: user.id,
@@ -391,11 +558,74 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       order: createdOrders[0].order,
       orders: createdOrders.map((c) => c.order),
+      masterCheckout,
       redirectUrl,
       message: "Order placed successfully!",
     });
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith("INSUFFICIENT_STOCK:")) {
+      const productName = err.message.split(":")[1] || "item";
+      return NextResponse.json(
+        { error: `Insufficient stock for ${productName}. Another customer just purchased the remaining units.` },
+        { status: 409 }
+      );
+    }
     console.error("Checkout error:", err);
     return NextResponse.json({ error: "Checkout failed. Please try again." }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+
+    const { orderId, action, reason } = await req.json();
+    if (!orderId || action !== "CANCEL") {
+      return NextResponse.json({ error: "Valid orderId and action are required." }, { status: 400 });
+    }
+
+    const existing = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!existing || existing.userId !== user.id) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
+    const check = canTransitionOrderStatus(existing.status, OrderStatus.CANCELLED, "CUSTOMER");
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: 400 });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const ord = await tx.order.update({
+        where: { id: existing.id },
+        data: {
+          status: OrderStatus.CANCELLED,
+          statusHistory: {
+            create: {
+              status: OrderStatus.CANCELLED,
+              note: reason ? `Cancelled by customer: ${reason}` : "Cancelled by customer",
+              updatedBy: user.email,
+            },
+          },
+        },
+        include: { items: true, statusHistory: { orderBy: { createdAt: "asc" } } },
+      });
+
+      await restoreOrderStockTx(tx, existing.id);
+
+      await tx.sellerTransaction.updateMany({
+        where: { orderId: existing.id },
+        data: { status: "REVERSED" },
+      });
+
+      return ord;
+    });
+
+    return NextResponse.json({ order: updated, message: "Order cancelled and stock restored." });
+  } catch (err) {
+    console.error("Customer cancel order error:", err);
+    return NextResponse.json({ error: "Failed to cancel order." }, { status: 500 });
   }
 }

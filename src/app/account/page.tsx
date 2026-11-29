@@ -262,6 +262,28 @@ function AccountInner() {
                   >
                     Track →
                   </Link>
+                  {(o.status === "PENDING" || o.status === "CONFIRMED") && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch("/api/orders", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ orderId: o.id, action: "CANCEL" }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                          showToast(data.error || "Could not cancel order", "error");
+                        } else {
+                          showToast("Order cancelled");
+                          setOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, status: "CANCELLED" } : x)));
+                        }
+                      }}
+                      className="text-xs font-bold text-red-600 hover:underline"
+                    >
+                      Cancel
+                    </button>
+                  )}
                 </div>
               </div>
             ))

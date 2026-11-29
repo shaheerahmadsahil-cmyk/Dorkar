@@ -3,6 +3,7 @@ import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSeller } from "@/lib/auth";
 import { dispatchNotification } from "@/lib/notifications";
+import { canTransitionOrderStatus, restoreOrderStockTx } from "@/lib/order-lifecycle";
 
 export async function GET() {
   try {
@@ -13,6 +14,7 @@ export async function GET() {
         items: true,
         statusHistory: { orderBy: { createdAt: "desc" } },
         courierShipments: true,
+        sellerTransaction: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -27,6 +29,10 @@ export async function PATCH(req: NextRequest) {
     const { user, store } = await requireSeller();
     const { orderId, status, note } = await req.json();
 
+    if (!orderId || !status || !Object.values(OrderStatus).includes(status as OrderStatus)) {
+      return NextResponse.json({ error: "Valid orderId and status are required." }, { status: 400 });
+    }
+
     const existing = await prisma.order.findFirst({
       where: { id: orderId, storeId: store.id },
       include: { user: true },
@@ -35,29 +41,39 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Order not found in your store." }, { status: 404 });
     }
 
+    const nextStatus = status as OrderStatus;
+    const transition = canTransitionOrderStatus(existing.status, nextStatus, "SELLER");
+    if (!transition.ok) {
+      return NextResponse.json({ error: transition.error }, { status: 400 });
+    }
+
     const order = await prisma.$transaction(async (tx) => {
       const updated = await tx.order.update({
         where: { id: existing.id },
         data: {
-          status: status as OrderStatus,
-          statusHistory: {
-            create: {
-              status: status as OrderStatus,
-              note: note || `Updated by seller (${store.name})`,
-              updatedBy: user.email,
-            },
-          },
+          status: nextStatus,
+          ...(nextStatus !== existing.status
+            ? {
+                statusHistory: {
+                  create: {
+                    status: nextStatus,
+                    note: note || `Updated by seller (${store.name})`,
+                    updatedBy: user.email,
+                  },
+                },
+              }
+            : {}),
         },
-        include: { items: true },
+        include: { items: true, statusHistory: { orderBy: { createdAt: "desc" } } },
       });
 
-      // When delivered, release seller transaction from PENDING -> AVAILABLE
-      if (status === OrderStatus.DELIVERED) {
+      if (nextStatus === OrderStatus.DELIVERED) {
         await tx.sellerTransaction.updateMany({
           where: { orderId: existing.id, status: "PENDING" },
           data: { status: "AVAILABLE" },
         });
-      } else if (status === OrderStatus.CANCELLED || status === OrderStatus.REFUNDED) {
+      } else if (nextStatus === OrderStatus.CANCELLED) {
+        await restoreOrderStockTx(tx, existing.id);
         await tx.sellerTransaction.updateMany({
           where: { orderId: existing.id },
           data: { status: "REVERSED" },
@@ -67,13 +83,13 @@ export async function PATCH(req: NextRequest) {
       return updated;
     });
 
-    if (existing.userId) {
+    if (existing.userId && nextStatus !== existing.status) {
       await dispatchNotification({
         userId: existing.userId,
         email: existing.customerEmail || existing.user?.email,
         phone: existing.customerPhone,
-        title: `Order ${existing.orderNumber} — ${String(status).replace(/_/g, " ")}`,
-        message: `${store.name} updated your order status to ${String(status).replace(/_/g, " ")}.`,
+        title: `Order ${existing.orderNumber} — ${String(nextStatus).replace(/_/g, " ")}`,
+        message: `${store.name} updated your order status to ${String(nextStatus).replace(/_/g, " ")}.`,
         type: "ORDER",
         link: `/track-order?orderNumber=${existing.orderNumber}`,
       });

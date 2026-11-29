@@ -27,29 +27,55 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing tran_id or val_id" }, { status: 400 });
     }
 
-    const order = await prisma.order.findUnique({
-      where: { orderNumber: tranId },
-      include: { paymentTransactions: true },
+    const master = await prisma.masterCheckout.findUnique({
+      where: { checkoutNumber: tranId },
+      include: { orders: true, paymentTransactions: true },
     });
+    const fallbackOrder = !master
+      ? await prisma.order.findUnique({
+          where: { orderNumber: tranId },
+          include: { paymentTransactions: true },
+        })
+      : null;
 
-    if (!order) {
+    if (!master && !fallbackOrder) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
     // Idempotency: prevent duplicate payment processing
-    const alreadyPaid = order.paymentTransactions.some((t) => t.status === PaymentStatus.PAID);
-    if (alreadyPaid || order.paymentStatus === PaymentStatus.PAID) {
+    const alreadyPaid = master
+      ? master.paymentStatus === PaymentStatus.PAID ||
+        master.paymentTransactions.some((t) => t.status === PaymentStatus.PAID)
+      : fallbackOrder!.paymentStatus === PaymentStatus.PAID ||
+        fallbackOrder!.paymentTransactions.some((t) => t.status === PaymentStatus.PAID);
+
+    if (alreadyPaid) {
       return NextResponse.json({ ok: true, message: "Already processed" });
     }
 
+    const expectedAmount = master ? master.totalAmount : fallbackOrder!.totalAmount;
+
     if (status !== "VALID" && status !== "VALIDATED") {
-      await prisma.order.update({
-        where: { id: order.id },
-        data: { paymentStatus: PaymentStatus.FAILED },
-      });
-      await prisma.paymentTransaction.updateMany({
-        where: { tranId },
-        data: { status: PaymentStatus.FAILED, rawResponse: payload },
+      await prisma.$transaction(async (tx) => {
+        if (master) {
+          await tx.masterCheckout.update({
+            where: { id: master.id },
+            data: { paymentStatus: PaymentStatus.FAILED },
+          });
+          await tx.order.updateMany({
+            where: { masterCheckoutId: master.id, paymentStatus: { not: PaymentStatus.PAID } },
+            data: { paymentStatus: PaymentStatus.FAILED },
+          });
+        } else if (fallbackOrder) {
+          await tx.order.update({
+            where: { id: fallbackOrder.id },
+            data: { paymentStatus: PaymentStatus.FAILED },
+          });
+        }
+        await tx.paymentTransaction.updateMany({
+          where: { tranId },
+          data: { status: PaymentStatus.FAILED, rawResponse: payload },
+        });
       });
       return NextResponse.json({ ok: false, message: "Payment not valid" });
     }
@@ -60,9 +86,9 @@ export async function POST(req: NextRequest) {
 
     if (
       (verified.status !== "VALID" && verified.status !== "VALIDATED") ||
-      verified.tran_id !== order.orderNumber ||
+      verified.tran_id !== tranId ||
       verified.currency !== "BDT" ||
-      Math.abs(verifiedAmount - order.totalAmount) > 1
+      Math.abs(verifiedAmount - expectedAmount) > 1
     ) {
       await prisma.paymentTransaction.updateMany({
         where: { tranId },
@@ -71,6 +97,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Transaction verification mismatch" }, { status: 400 });
     }
 
+    const ref = verified.bank_tran_id || verified.val_id;
     await prisma.$transaction(async (tx) => {
       await tx.paymentTransaction.upsert({
         where: { tranId },
@@ -82,7 +109,8 @@ export async function POST(req: NextRequest) {
           rawResponse: verified,
         },
         create: {
-          orderId: order.id,
+          masterCheckoutId: master?.id ?? null,
+          orderId: master ? null : fallbackOrder?.id ?? null,
           gateway: "SSLCOMMERZ",
           tranId,
           valId: verified.val_id,
@@ -95,38 +123,57 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          paymentStatus: PaymentStatus.PAID,
-          paymentReference: verified.bank_tran_id || verified.val_id,
-          status: order.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : order.status,
-          statusHistory: {
-            create: {
-              status: OrderStatus.CONFIRMED,
-              note: `Payment verified via SSLCOMMERZ IPN (val_id: ${verified.val_id})`,
-              updatedBy: "SSLCOMMERZ IPN",
-            },
-          },
-        },
-      });
-
-      if (order.userId) {
-        await tx.notification.create({
+      if (master) {
+        await tx.masterCheckout.update({
+          where: { id: master.id },
           data: {
-            userId: order.userId,
-            title: `Payment Confirmed for ${order.orderNumber}`,
-            message: `Your payment of ৳${order.totalAmount} was verified and your order is confirmed.`,
-            type: "PAYMENT",
-            link: `/track-order?orderNumber=${order.orderNumber}`,
+            paymentStatus: PaymentStatus.PAID,
+            paymentReference: ref,
+          },
+        });
+        for (const child of master.orders) {
+          await tx.order.update({
+            where: { id: child.id },
+            data: {
+              paymentStatus: PaymentStatus.PAID,
+              paymentReference: ref,
+              status: child.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : child.status,
+              ...(child.status === OrderStatus.PENDING
+                ? {
+                    statusHistory: {
+                      create: {
+                        status: OrderStatus.CONFIRMED,
+                        note: "Online payment verified via SSLCOMMERZ IPN",
+                        updatedBy: "SSLCOMMERZ_IPN",
+                      },
+                    },
+                  }
+                : {}),
+            },
+          });
+        }
+      } else if (fallbackOrder) {
+        await tx.order.update({
+          where: { id: fallbackOrder.id },
+          data: {
+            paymentStatus: PaymentStatus.PAID,
+            paymentReference: ref,
+            status: fallbackOrder.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : fallbackOrder.status,
+            statusHistory: {
+              create: {
+                status: fallbackOrder.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : fallbackOrder.status,
+                note: "Online payment verified via SSLCOMMERZ IPN",
+                updatedBy: "SSLCOMMERZ_IPN",
+              },
+            },
           },
         });
       }
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, message: "IPN verified and orders updated" });
   } catch (err) {
     console.error("SSLCommerz IPN error:", err);
-    return NextResponse.json({ error: "IPN processing error" }, { status: 500 });
+    return NextResponse.json({ error: "IPN processing failed" }, { status: 500 });
   }
 }

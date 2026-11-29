@@ -23,18 +23,32 @@ async function handleCallback(req: NextRequest) {
     }
   }
 
-  if (statusParam === "success" && valId) {
+  const master = await prisma.masterCheckout.findUnique({
+    where: { checkoutNumber: orderNumber },
+    include: { orders: true },
+  });
+  const fallbackOrder = !master
+    ? await prisma.order.findUnique({ where: { orderNumber } })
+    : null;
+
+  const expectedAmount = master ? master.totalAmount : fallbackOrder?.totalAmount ?? 0;
+
+  if (statusParam === "success" && valId && (master || fallbackOrder)) {
     try {
-      const order = await prisma.order.findUnique({ where: { orderNumber } });
-      if (order && order.paymentStatus !== PaymentStatus.PAID) {
+      const alreadyPaid = master
+        ? master.paymentStatus === PaymentStatus.PAID
+        : fallbackOrder?.paymentStatus === PaymentStatus.PAID;
+
+      if (!alreadyPaid) {
         const verified = await validateSslCommerzTransaction(valId);
         const verifiedAmount = Number(verified.amount);
         if (
           (verified.status === "VALID" || verified.status === "VALIDATED") &&
-          verified.tran_id === order.orderNumber &&
+          verified.tran_id === orderNumber &&
           verified.currency === "BDT" &&
-          Math.abs(verifiedAmount - order.totalAmount) <= 1
+          Math.abs(verifiedAmount - expectedAmount) <= 1
         ) {
+          const ref = verified.bank_tran_id || verified.val_id;
           await prisma.$transaction(async (tx) => {
             await tx.paymentTransaction.upsert({
               where: { tranId: orderNumber },
@@ -46,7 +60,8 @@ async function handleCallback(req: NextRequest) {
                 rawResponse: verified,
               },
               create: {
-                orderId: order.id,
+                masterCheckoutId: master?.id ?? null,
+                orderId: master ? null : fallbackOrder?.id ?? null,
                 gateway: "SSLCOMMERZ",
                 tranId: orderNumber,
                 valId: verified.val_id,
@@ -58,14 +73,43 @@ async function handleCallback(req: NextRequest) {
                 rawResponse: verified,
               },
             });
-            await tx.order.update({
-              where: { id: order.id },
-              data: {
-                paymentStatus: PaymentStatus.PAID,
-                paymentReference: verified.bank_tran_id || verified.val_id,
-                status: order.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : order.status,
-              },
-            });
+
+            if (master) {
+              await tx.masterCheckout.update({
+                where: { id: master.id },
+                data: { paymentStatus: PaymentStatus.PAID, paymentReference: ref },
+              });
+              for (const child of master.orders) {
+                await tx.order.update({
+                  where: { id: child.id },
+                  data: {
+                    paymentStatus: PaymentStatus.PAID,
+                    paymentReference: ref,
+                    status: child.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : child.status,
+                    ...(child.status === OrderStatus.PENDING
+                      ? {
+                          statusHistory: {
+                            create: {
+                              status: OrderStatus.CONFIRMED,
+                              note: "Payment verified via SSLCOMMERZ",
+                              updatedBy: "SSLCOMMERZ",
+                            },
+                          },
+                        }
+                      : {}),
+                  },
+                });
+              }
+            } else if (fallbackOrder) {
+              await tx.order.update({
+                where: { id: fallbackOrder.id },
+                data: {
+                  paymentStatus: PaymentStatus.PAID,
+                  paymentReference: ref,
+                  status: fallbackOrder.status === OrderStatus.PENDING ? OrderStatus.CONFIRMED : fallbackOrder.status,
+                },
+              });
+            }
           });
         }
       }
@@ -73,10 +117,27 @@ async function handleCallback(req: NextRequest) {
       console.error("SSLCommerz callback verify error:", err);
     }
   } else if (statusParam === "fail" || statusParam === "cancel") {
-    await prisma.order.updateMany({
-      where: { orderNumber, paymentStatus: { not: PaymentStatus.PAID } },
-      data: { paymentStatus: PaymentStatus.FAILED },
-    });
+    if (master && master.paymentStatus !== PaymentStatus.PAID) {
+      await prisma.$transaction(async (tx) => {
+        await tx.masterCheckout.update({
+          where: { id: master.id },
+          data: { paymentStatus: PaymentStatus.FAILED },
+        });
+        await tx.order.updateMany({
+          where: { masterCheckoutId: master.id, paymentStatus: { not: PaymentStatus.PAID } },
+          data: { paymentStatus: PaymentStatus.FAILED },
+        });
+        await tx.paymentTransaction.updateMany({
+          where: { tranId: orderNumber, status: { not: PaymentStatus.PAID } },
+          data: { status: PaymentStatus.FAILED },
+        });
+      });
+    } else if (fallbackOrder && fallbackOrder.paymentStatus !== PaymentStatus.PAID) {
+      await prisma.order.updateMany({
+        where: { orderNumber, paymentStatus: { not: PaymentStatus.PAID } },
+        data: { paymentStatus: PaymentStatus.FAILED },
+      });
+    }
   }
 
   return NextResponse.redirect(
