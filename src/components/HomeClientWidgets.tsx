@@ -29,28 +29,28 @@ export function HeroSlider({ banners }: { banners: BannerItem[] }) {
   const active = banners[idx];
 
   return (
-    <div className="relative rounded-3xl overflow-hidden shadow-md border border-slate-200 bg-[#166534]">
-      <div key={active.id} className="relative aspect-[16/7] min-h-[260px] sm:min-h-[320px]">
+    <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-md border border-[#E5E7EB] bg-[#166534]">
+      <div key={active.id} className="relative aspect-[16/9] sm:aspect-[16/7] min-h-[210px] sm:min-h-[320px]">
         <img src={active.imageUrl} alt={active.title} className="w-full h-full object-cover select-none" />
         <div className="absolute inset-0 flex items-center">
-          <div className="px-14 sm:px-16 py-6 max-w-2xl text-white space-y-3 antialiased">
+          <div className="px-11 sm:px-16 py-4 sm:py-6 max-w-2xl text-white space-y-2 sm:space-y-3 antialiased">
             {active.titleBn && (
-              <span className="inline-block bg-orange-500 text-white text-xs font-bold px-3.5 py-1 rounded-full">
+              <span className="inline-block bg-[#F97316] text-white text-[10px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full">
                 {active.titleBn}
               </span>
             )}
-            <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black leading-tight tracking-tight">
+            <h1 className="text-xl sm:text-4xl lg:text-[42px] font-black leading-tight tracking-tight">
               {active.title}
             </h1>
             {active.subtitle && (
-              <p className="text-xs sm:text-base text-slate-100 leading-relaxed max-w-xl">
+              <p className="text-xs sm:text-base text-slate-100 leading-relaxed max-w-xl line-clamp-2 sm:line-clamp-none">
                 {active.subtitle}
               </p>
             )}
-            <div className="pt-2">
+            <div className="pt-1 sm:pt-2">
               <Link
                 href={active.ctaLink}
-                className="inline-block bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs sm:text-sm px-6 py-3 rounded-xl shadow transition-colors"
+                className="inline-block bg-[#F97316] hover:bg-orange-600 text-white font-bold text-xs sm:text-sm px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl shadow transition-colors"
               >
                 {active.ctaText} →
               </Link>

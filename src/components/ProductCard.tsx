@@ -117,10 +117,10 @@ export function ProductCard({ product }: { product: ProductCardData }) {
       </div>
 
       {/* Info */}
-      <div className="p-3.5 flex flex-col flex-1">
+      <div className="p-2.5 sm:p-3.5 flex flex-col flex-1">
         <div className="flex items-center justify-between text-[11px] text-gray-500 mb-1">
-          <span className="truncate font-medium text-emerald-700">{product.brand?.name || "DORKAR"}</span>
-          <span className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 shrink-0">{product.unit}</span>
+          <span className="truncate font-medium text-[#15803D]">{product.brand?.name || "DORKAR"}</span>
+          <span className="bg-gray-100 px-1.5 py-0.5 rounded text-gray-600 shrink-0 text-[10px] sm:text-[11px]">{product.unit}</span>
         </div>
 
         <Link
@@ -163,10 +163,10 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         </div>
 
         {/* Price */}
-        <div className="mt-2.5 flex items-baseline gap-2">
-          <span className="text-lg font-extrabold text-gray-900">{formatBDT(effectivePrice)}</span>
+        <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+          <span className="text-base sm:text-lg font-extrabold text-[#171717]">{formatBDT(effectivePrice)}</span>
           {product.discountPrice && product.discountPrice < product.regularPrice && (
-            <span className="text-xs text-gray-400 line-through">{formatBDT(product.regularPrice)}</span>
+            <span className="text-[11px] sm:text-xs text-gray-400 line-through">{formatBDT(product.regularPrice)}</span>
           )}
         </div>
 
@@ -194,15 +194,15 @@ export function ProductCard({ product }: { product: ProductCardData }) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
             <button
               type="button"
               disabled={isOutOfStock || adding}
               onClick={() => handleAdd(false)}
-              className="flex items-center justify-center gap-1 bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-300 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition-colors shadow-xs"
+              className="flex items-center justify-center gap-1 bg-[#15803D] hover:bg-[#166534] disabled:bg-slate-300 text-white text-[11px] sm:text-xs font-bold min-h-[40px] py-2 px-1.5 sm:px-2 rounded-xl transition-colors shadow-xs"
             >
-              <ShoppingCart className="w-3.5 h-3.5" />
-              Add
+              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+              <span>Add</span>
             </button>
             <button
               type="button"

@@ -33,7 +33,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${notoBengali.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-[#F8FAFC] text-[#171717] pb-16 md:pb-0 print:pb-0 print:bg-white">
+      <body className="min-h-full flex flex-col bg-[#F8FAFC] text-[#171717] pb-20 md:pb-0 print:pb-0 print:bg-white">
         <StoreProvider>
           <div className="print:hidden">
             <Header />

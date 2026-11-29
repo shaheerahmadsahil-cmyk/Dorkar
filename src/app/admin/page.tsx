@@ -421,7 +421,7 @@ export default function AdminDashboardPage() {
 
       {/* Responsive Sidebar + Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
-        <aside className="bg-white border border-[#E5E7EB] rounded-2xl p-2.5 lg:p-3 flex overflow-x-auto lg:flex-col gap-1.5 text-xs font-bold shadow-xs lg:sticky lg:top-24">
+        <aside className="min-w-0 w-full bg-white border border-[#E5E7EB] rounded-2xl p-2.5 lg:p-3 flex overflow-x-auto lg:flex-col gap-1.5 text-xs font-bold shadow-xs lg:sticky lg:top-24">
           {[
             { id: "overview", label: "Dashboard", icon: BarChart3 },
             { id: "sellers", label: `Seller Management${sellersList.filter((s) => s.status === "PENDING").length > 0 ? ` (${sellersList.filter((s) => s.status === "PENDING").length})` : ""}`, icon: Store },
