@@ -15,6 +15,11 @@ interface OrderItemSummary {
   status: string;
   paymentMethod: string;
   createdAt: string;
+  deliveredAt?: string | null;
+  deliveryConfirmationStatus?: "PENDING" | "CUSTOMER_CONFIRMED" | "SELLER_CONFIRMED";
+  deliveryConfirmedAt?: string | null;
+  deliveryConfirmationMethod?: "CUSTOMER_WEBSITE" | "SELLER_PHONE" | null;
+  sellerCallNote?: string | null;
   items: { id: string; productName: string; quantity: number }[];
 }
 
@@ -47,6 +52,8 @@ function AccountInner() {
   const [tab, setTab] = useState(initialTab);
   const [dataLoading, setDataLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [confirmOrderTarget, setConfirmOrderTarget] = useState<OrderItemSummary | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [orders, setOrders] = useState<OrderItemSummary[]>([]);
   const [addresses, setAddresses] = useState<AddressRecord[]>([]);
   const [wishlist, setWishlist] = useState<ProductCardData[]>([]);
@@ -245,12 +252,43 @@ function AccountInner() {
                   <div className="text-xs text-gray-500">
                     {new Date(o.createdAt).toLocaleDateString()} • {o.items.length} items • {o.paymentMethod}
                   </div>
+                  {o.status === "DELIVERED" && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-semibold text-gray-600">
+                        Product Delivered{o.deliveredAt ? ` on ${new Date(o.deliveredAt).toLocaleString()}` : ""}
+                      </span>
+                      {(!o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING") && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+                          Awaiting Your Confirmation
+                        </span>
+                      )}
+                      {o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED" && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#15803D] font-bold">
+                          Delivery Confirmed (You • {o.deliveryConfirmedAt ? new Date(o.deliveryConfirmedAt).toLocaleString() : ""})
+                        </span>
+                      )}
+                      {o.deliveryConfirmationStatus === "SELLER_CONFIRMED" && (
+                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">
+                          Confirmed by Seller (Phone Verification{o.deliveryConfirmedAt ? ` • ${new Date(o.deliveryConfirmedAt).toLocaleString()}` : ""})
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1 rounded-full">
                     {o.status.replace(/_/g, " ")}
                   </span>
                   <span className="font-extrabold text-gray-900">{formatBDT(o.totalAmount)}</span>
+                  {o.status === "DELIVERED" && (!o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING") && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmOrderTarget(o)}
+                      className="bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-xs transition-colors"
+                    >
+                      Confirm Received
+                    </button>
+                  )}
                   <Link
                     href={`/orders/${encodeURIComponent(o.orderNumber)}/invoice`}
                     className="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1"
@@ -291,6 +329,8 @@ function AccountInner() {
           )}
         </div>
       )}
+
+
 
       {tab === "returns" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -400,6 +440,8 @@ function AccountInner() {
         </div>
       )}
 
+
+
       {tab === "wishlist" && (
         <div>
           {wishlist.length === 0 ? (
@@ -415,6 +457,8 @@ function AccountInner() {
           )}
         </div>
       )}
+
+
 
       {tab === "addresses" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -484,6 +528,67 @@ function AccountInner() {
               </div>
             ))
           )}
+        </div>
+      )}
+
+
+
+      {confirmOrderTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl">
+            <h3 className="text-base font-black text-gray-900">Have you received your product?</h3>
+            <p className="text-gray-600 leading-relaxed">
+              Please confirm that you have physically received order <strong>{confirmOrderTarget.orderNumber}</strong>. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmOrderTarget(null)}
+                className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    const res = await fetch("/api/orders", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ orderId: confirmOrderTarget.id, action: "CONFIRM_DELIVERY" }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      showToast(data.error || "Could not confirm delivery", "error");
+                    } else {
+                      showToast(data.message || "Delivery confirmed!");
+                      setOrders((prev) =>
+                        prev.map((x) =>
+                          x.id === confirmOrderTarget.id
+                            ? {
+                                ...x,
+                                deliveryConfirmationStatus: "CUSTOMER_CONFIRMED",
+                                deliveryConfirmationMethod: "CUSTOMER_WEBSITE",
+                                deliveryConfirmedAt: data.order?.deliveryConfirmedAt || new Date().toISOString(),
+                              }
+                            : x
+                        )
+                      );
+                      setConfirmOrderTarget(null);
+                    }
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold"
+              >
+                {confirmBusy ? "Confirming..." : "Yes, I Received It"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

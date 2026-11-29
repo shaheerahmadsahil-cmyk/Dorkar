@@ -41,6 +41,11 @@ function SellerDashboardInner() {
   const [sellerDeleteTarget, setSellerDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [sellerDeleteBusy, setSellerDeleteBusy] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
+  const [sellerOrderFilter, setSellerOrderFilter] = useState<"ALL" | "DELIVERED" | "AWAITING" | "CUSTOMER_CONFIRMED" | "SELLER_CONFIRMED">("ALL");
+  const [phoneConfirmOrder, setPhoneConfirmOrder] = useState<any | null>(null);
+  const [phoneVerbalChecked, setPhoneVerbalChecked] = useState(false);
+  const [phoneCallNote, setPhoneCallNote] = useState("");
+  const [phoneConfirmBusy, setPhoneConfirmBusy] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
@@ -869,51 +874,223 @@ function SellerDashboardInner() {
 
       {/* ORDERS */}
       {tab === "orders" && (
-        <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
-          <table className="w-full text-left">
-            <thead className="bg-gray-50 uppercase text-gray-600">
-              <tr>
-                <th className="p-3">Order #</th>
-                <th className="p-3">Customer</th>
-                <th className="p-3">Total</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Invoice</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {orders.map((o) => (
-                <tr key={o.id} className={highlightedOrderId === o.id ? "bg-amber-50 ring-2 ring-inset ring-[#F97316]" : ""}>
-                  <td className="p-3 font-bold">{o.orderNumber}</td>
-                  <td className="p-3">{o.customerName} ({o.customerPhone})</td>
-                  <td className="p-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
-                  <td className="p-3">
-                    <select
-                      value={o.status}
-                      onChange={async (e) => {
-                        await fetch("/api/seller/orders", {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ orderId: o.id, status: e.target.value }),
-                        });
-                        showToast("Order status updated!");
-                        loadAll();
-                      }}
-                      className="px-2 py-1 border rounded-lg bg-white font-semibold"
-                    >
-                      {["PENDING", "CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"].map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="p-3">
-                    <Link href={`/orders/${o.orderNumber}/invoice`} className="text-emerald-700 font-bold flex items-center gap-1">
-                      <FileText className="w-3.5 h-3.5" /> Invoice
-                    </Link>
-                  </td>
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "ALL", label: "All Orders" },
+                { id: "DELIVERED", label: "Delivered" },
+                { id: "AWAITING", label: "Awaiting Confirmation" },
+                { id: "CUSTOMER_CONFIRMED", label: "Customer Confirmed" },
+                { id: "SELLER_CONFIRMED", label: "Seller Phone Confirmed" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setSellerOrderFilter(f.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  sellerOrderFilter === f.id
+                    ? "bg-gray-900 text-white border-gray-900"
+                    : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto text-xs">
+            <table className="w-full text-left">
+              <thead className="bg-gray-50 uppercase text-gray-600">
+                <tr>
+                  <th className="p-3">Order #</th>
+                  <th className="p-3">Customer</th>
+                  <th className="p-3">Total</th>
+                  <th className="p-3">Delivery Status</th>
+                  <th className="p-3">Delivery Confirmation</th>
+                  <th className="p-3">Invoice</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {orders
+                  .filter((o) => {
+                    if (sellerOrderFilter === "DELIVERED") return o.status === "DELIVERED";
+                    if (sellerOrderFilter === "AWAITING") {
+                      return o.status === "DELIVERED" && (!o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING");
+                    }
+                    if (sellerOrderFilter === "CUSTOMER_CONFIRMED") return o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED";
+                    if (sellerOrderFilter === "SELLER_CONFIRMED") return o.deliveryConfirmationStatus === "SELLER_CONFIRMED";
+                    return true;
+                  })
+                  .map((o) => (
+                    <tr key={o.id} className={highlightedOrderId === o.id ? "bg-amber-50 ring-2 ring-inset ring-[#F97316]" : ""}>
+                      <td className="p-3 font-bold">{o.orderNumber}</td>
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-900">{o.customerName}</div>
+                        <div className="text-gray-500">{o.customerPhone}</div>
+                      </td>
+                      <td className="p-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
+                      <td className="p-3">
+                        <select
+                          value={o.status}
+                          onChange={async (e) => {
+                            const res = await fetch("/api/seller/orders", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ orderId: o.id, status: e.target.value }),
+                            });
+                            const d = await res.json().catch(() => ({}));
+                            if (!res.ok) {
+                              showToast(d.error || "Status update failed", "error");
+                            } else {
+                              showToast("Order status updated!");
+                              loadAll();
+                            }
+                          }}
+                          className="px-2 py-1 border rounded-lg bg-white font-semibold"
+                        >
+                          {["PENDING", "CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"].map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-3 space-y-1">
+                        {o.status !== "DELIVERED" ? (
+                          <span className="text-gray-400">Not delivered yet</span>
+                        ) : !o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING" ? (
+                          <div className="space-y-1.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                              Waiting for Customer Confirmation
+                            </span>
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPhoneVerbalChecked(false);
+                                  setPhoneCallNote("");
+                                  setPhoneConfirmOrder(o);
+                                }}
+                                className="bg-[#15803D] hover:bg-[#166534] text-white font-bold px-2.5 py-1 rounded-lg text-[11px]"
+                              >
+                                Confirm Delivery by Phone
+                              </button>
+                            </div>
+                          </div>
+                        ) : o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED" ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-[#15803D] font-bold text-[10px]">
+                              Customer Confirmed
+                            </span>
+                            <div className="text-[10px] text-gray-500">
+                              Website • {o.deliveryConfirmedAt ? new Date(o.deliveryConfirmedAt).toLocaleString() : ""}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold text-[10px]">
+                              Confirmed by Seller (Phone Verification)
+                            </span>
+                            <div className="text-[10px] text-gray-500">
+                              Phone • {o.deliveryConfirmedAt ? new Date(o.deliveryConfirmedAt).toLocaleString() : ""}
+                            </div>
+                            {o.sellerCallNote && (
+                              <div className="text-[10px] text-gray-600 italic">Note: {o.sellerCallNote}</div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <Link href={`/orders/${o.orderNumber}/invoice`} className="text-emerald-700 font-bold flex items-center gap-1">
+                          <FileText className="w-3.5 h-3.5" /> Invoice
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+
+          {phoneConfirmOrder && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!phoneVerbalChecked) {
+                    showToast("Please check the verbal confirmation checkbox.", "error");
+                    return;
+                  }
+                  setPhoneConfirmBusy(true);
+                  try {
+                    const res = await fetch("/api/seller/orders", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        orderId: phoneConfirmOrder.id,
+                        action: "CONFIRM_DELIVERY_PHONE",
+                        verbalConfirmed: true,
+                        callNote: phoneCallNote.trim() || undefined,
+                      }),
+                    });
+                    const d = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      showToast(d.error || "Confirmation failed", "error");
+                    } else {
+                      showToast(d.message || "Delivery confirmed by phone!");
+                      setPhoneConfirmOrder(null);
+                      loadAll();
+                    }
+                  } finally {
+                    setPhoneConfirmBusy(false);
+                  }
+                }}
+                className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl"
+              >
+                <h3 className="text-base font-black text-gray-900">Confirm Delivery by Phone</h3>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1">
+                  <div><span className="font-bold text-gray-600">Order:</span> {phoneConfirmOrder.orderNumber}</div>
+                  <div><span className="font-bold text-gray-600">Customer:</span> {phoneConfirmOrder.customerName}</div>
+                  <div><span className="font-bold text-gray-600">Phone:</span> <strong className="text-[#15803D]">{phoneConfirmOrder.customerPhone}</strong></div>
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer font-semibold text-gray-800">
+                  <input
+                    type="checkbox"
+                    checked={phoneVerbalChecked}
+                    onChange={(e) => setPhoneVerbalChecked(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>I contacted the customer by phone and the customer confirmed receiving the product.</span>
+                </label>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Optional Call Note</label>
+                  <textarea
+                    rows={2}
+                    value={phoneCallNote}
+                    onChange={(e) => setPhoneCallNote(e.target.value)}
+                    placeholder="e.g., Spoke with customer at 3:15 PM, confirmed parcel received in good condition."
+                    className="w-full border border-gray-300 rounded-xl p-2.5"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={phoneConfirmBusy}
+                    onClick={() => setPhoneConfirmOrder(null)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!phoneVerbalChecked || phoneConfirmBusy}
+                    className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:bg-gray-300 text-white font-bold"
+                  >
+                    {phoneConfirmBusy ? "Saving..." : "Confirm Delivery"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

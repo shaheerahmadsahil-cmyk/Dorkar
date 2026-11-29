@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import crypto from "crypto";
-import { OrderStatus, PaymentMethod, PaymentStatus } from "@prisma/client";
+import {
+  DeliveryConfirmationMethod,
+  DeliveryConfirmationStatus,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from "@prisma/client";
+import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getCartSessionId, getCurrentUser, isAdminRole } from "@/lib/auth";
 import { initiateOnlinePayment } from "@/lib/payments";
@@ -586,13 +593,115 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { orderId, action, reason } = await req.json();
-    if (!orderId || action !== "CANCEL") {
+    if (!orderId || (action !== "CANCEL" && action !== "CONFIRM_DELIVERY")) {
       return NextResponse.json({ error: "Valid orderId and action are required." }, { status: 400 });
     }
 
-    const existing = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!existing || existing.userId !== user.id) {
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { store: { include: { owner: { select: { id: true, email: true, phone: true } } } } },
+    });
+    if (!existing) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+    if (existing.userId !== user.id) {
+      return NextResponse.json({ error: "Permission denied: you can only manage your own orders." }, { status: 403 });
+    }
+
+    if (action === "CONFIRM_DELIVERY") {
+      if (existing.status !== OrderStatus.DELIVERED) {
+        return NextResponse.json(
+          { error: "Delivery can only be confirmed after the order is marked Delivered." },
+          { status: 400 }
+        );
+      }
+      if (existing.deliveryConfirmationStatus !== DeliveryConfirmationStatus.PENDING) {
+        return NextResponse.json(
+          { error: "Delivery has already been confirmed for this order." },
+          { status: 409 }
+        );
+      }
+
+      const confirmedAt = new Date();
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: existing.id,
+            deliveryConfirmationStatus: DeliveryConfirmationStatus.PENDING,
+          },
+          data: {
+            deliveryConfirmationStatus: DeliveryConfirmationStatus.CUSTOMER_CONFIRMED,
+            deliveryConfirmedAt: confirmedAt,
+            deliveryConfirmationMethod: DeliveryConfirmationMethod.CUSTOMER_WEBSITE,
+            deliveryConfirmedBy: user.id,
+          },
+        });
+        if (claimed.count === 0) {
+          throw new Error("ALREADY_CONFIRMED");
+        }
+
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: existing.id,
+            status: OrderStatus.DELIVERED,
+            note: "Delivery confirmed by customer on website",
+            updatedBy: user.email,
+          },
+        });
+
+        return tx.order.findUnique({
+          where: { id: existing.id },
+          include: { items: true, statusHistory: { orderBy: { createdAt: "asc" } } },
+        });
+      });
+
+      await logAudit({
+        userId: user.id,
+        action: "DELIVERY_CONFIRMED_CUSTOMER",
+        entity: "Order",
+        entityId: existing.id,
+        details: {
+          orderNumber: existing.orderNumber,
+          customerId: user.id,
+          storeId: existing.storeId,
+          method: DeliveryConfirmationMethod.CUSTOMER_WEBSITE,
+          confirmedAt: confirmedAt.toISOString(),
+        },
+      });
+
+      if (existing.store?.owner) {
+        await dispatchNotification({
+          userId: existing.store.owner.id,
+          email: existing.store.email || existing.store.owner.email,
+          title: `Delivery Confirmed (${existing.orderNumber})`,
+          message: `Customer confirmed receiving order ${existing.orderNumber} via website.`,
+          type: "ORDER",
+          orderId: existing.id,
+          idempotencyKey: `delivery-confirm:${existing.id}`,
+          link: `/seller?tab=orders&orderId=${existing.id}`,
+        });
+      }
+
+      const admins = await prisma.user.findMany({
+        where: { role: { in: ["ADMIN", "SUPER_ADMIN"] }, isActive: true },
+        select: { id: true },
+      });
+      for (const adm of admins) {
+        await dispatchNotification({
+          userId: adm.id,
+          title: `Customer Confirmed Delivery (${existing.orderNumber})`,
+          message: `Customer confirmed receipt of ${existing.orderNumber}.`,
+          type: "ORDER",
+          orderId: existing.id,
+          idempotencyKey: `delivery-confirm-admin:${existing.id}:${adm.id}`,
+          link: `/admin`,
+        });
+      }
+
+      return NextResponse.json({
+        order: updated,
+        message: "Thank you! Delivery confirmed successfully.",
+      });
     }
 
     const check = canTransitionOrderStatus(existing.status, OrderStatus.CANCELLED, "CUSTOMER");

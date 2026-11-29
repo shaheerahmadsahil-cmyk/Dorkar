@@ -95,6 +95,7 @@ export default function AdminDashboardPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<{ ids: string[]; label: string } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
+  const [adminOrderConfirmFilter, setAdminOrderConfirmFilter] = useState<"ALL" | "DELIVERED" | "AWAITING" | "CUSTOMER_CONFIRMED" | "SELLER_CONFIRMED">("ALL");
   const [shipments, setShipments] = useState<any[]>([]);
   const [courierProviders, setCourierProviders] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -1413,42 +1414,114 @@ export default function AdminDashboardPage() {
 
           {/* ORDERS */}
           {tab === "orders" && (
-            <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-gray-50 text-gray-600 uppercase">
-                  <tr>
-                    <th className="px-4 py-3">Order #</th>
-                    <th className="px-4 py-3">Customer</th>
-                    <th className="px-4 py-3">Area</th>
-                    <th className="px-4 py-3">Total</th>
-                    <th className="px-4 py-3">Payment</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {orders.map((o) => (
-                    <tr key={o.id}>
-                      <td className="px-4 py-3 font-bold">{o.orderNumber}</td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold">{o.customerName}</div>
-                        <div className="text-gray-400">{o.customerPhone}</div>
-                      </td>
-                      <td className="px-4 py-3">{o.area}, {o.district}</td>
-                      <td className="px-4 py-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
-                      <td className="px-4 py-3">{o.paymentMethod} ({o.paymentStatus})</td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={o.status}
-                          onChange={(e) => handleUpdateOrderStatus(o.id, e.target.value)}
-                          className="px-2.5 py-1.5 border border-gray-200 rounded-lg bg-white font-semibold"
-                        >
-                          {ORDER_STATUSES.map((s) => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-4 py-3 flex items-center gap-2">
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "ALL", label: "All Orders" },
+                    { id: "DELIVERED", label: "Delivered" },
+                    { id: "AWAITING", label: "Pending Confirmation" },
+                    { id: "CUSTOMER_CONFIRMED", label: "Customer Confirmed" },
+                    { id: "SELLER_CONFIRMED", label: "Seller Phone Confirmed" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAdminOrderConfirmFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                      adminOrderConfirmFilter === f.id
+                        ? "bg-gray-900 text-white border-gray-900"
+                        : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-gray-50 text-gray-600 uppercase">
+                    <tr>
+                      <th className="px-4 py-3">Order #</th>
+                      <th className="px-4 py-3">Customer</th>
+                      <th className="px-4 py-3">Area</th>
+                      <th className="px-4 py-3">Total</th>
+                      <th className="px-4 py-3">Payment</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Delivery Confirmation</th>
+                      <th className="px-4 py-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {orders
+                      .filter((o) => {
+                        if (adminOrderConfirmFilter === "DELIVERED") return o.status === "DELIVERED";
+                        if (adminOrderConfirmFilter === "AWAITING") {
+                          return o.status === "DELIVERED" && (!o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING");
+                        }
+                        if (adminOrderConfirmFilter === "CUSTOMER_CONFIRMED") return o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED";
+                        if (adminOrderConfirmFilter === "SELLER_CONFIRMED") return o.deliveryConfirmationStatus === "SELLER_CONFIRMED";
+                        return true;
+                      })
+                      .map((o) => (
+                        <tr key={o.id}>
+                          <td className="px-4 py-3 font-bold">
+                            <div>{o.orderNumber}</div>
+                            {o.store?.name && <div className="text-[10px] font-normal text-gray-500">{o.store.name}</div>}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold">{o.customerName}</div>
+                            <div className="text-gray-400">{o.customerPhone}</div>
+                          </td>
+                          <td className="px-4 py-3">{o.area}, {o.district}</td>
+                          <td className="px-4 py-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
+                          <td className="px-4 py-3">{o.paymentMethod} ({o.paymentStatus})</td>
+                          <td className="px-4 py-3">
+                            <select
+                              value={o.status}
+                              onChange={(e) => handleUpdateOrderStatus(o.id, e.target.value)}
+                              className="px-2.5 py-1.5 border border-gray-200 rounded-lg bg-white font-semibold"
+                            >
+                              {ORDER_STATUSES.map((s) => (
+                                <option key={s} value={s}>{s}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-4 py-3 space-y-0.5">
+                            {o.status !== "DELIVERED" ? (
+                              <span className="text-gray-400">—</span>
+                            ) : !o.deliveryConfirmationStatus || o.deliveryConfirmationStatus === "PENDING" ? (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                Pending Confirmation
+                              </span>
+                            ) : (
+                              <div>
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                    o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED"
+                                      ? "bg-emerald-100 text-[#15803D]"
+                                      : "bg-blue-100 text-blue-800"
+                                  }`}
+                                >
+                                  {o.deliveryConfirmationStatus === "CUSTOMER_CONFIRMED"
+                                    ? "Customer Confirmed"
+                                    : "Seller Phone Confirmed"}
+                                </span>
+                                <div className="text-[10px] text-gray-500">
+                                  {o.deliveryConfirmationMethod} • {o.deliveryConfirmedAt ? new Date(o.deliveryConfirmedAt).toLocaleString() : ""}
+                                </div>
+                                {o.deliveryConfirmedBy && (
+                                  <div className="text-[10px] text-gray-400">By: {o.deliveryConfirmedBy}</div>
+                                )}
+                                {o.sellerCallNote && (
+                                  <div className="text-[10px] text-gray-600 italic">Note: {o.sellerCallNote}</div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 flex items-center gap-2">
                         <Link
                           href={`/orders/${encodeURIComponent(o.orderNumber)}/invoice`}
                           className="text-emerald-700 hover:underline flex items-center gap-1 font-semibold"
@@ -1485,6 +1558,7 @@ export default function AdminDashboardPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 

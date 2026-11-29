@@ -63,6 +63,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: orderId },
         data: {
           ...(nextStatus ? { status: nextStatus } : {}),
+          ...(nextStatus === OrderStatus.DELIVERED && !existing.deliveredAt ? { deliveredAt: new Date() } : {}),
           ...(nextPaymentStatus ? { paymentStatus: nextPaymentStatus } : {}),
           ...(nextStatus && nextStatus !== existing.status
             ? {

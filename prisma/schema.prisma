@@ -108,6 +108,17 @@ enum ReturnStatus {
   REFUNDED
 }
 
+enum DeliveryConfirmationStatus {
+  PENDING
+  CUSTOMER_CONFIRMED
+  SELLER_CONFIRMED
+}
+
+enum DeliveryConfirmationMethod {
+  CUSTOMER_WEBSITE
+  SELLER_PHONE
+}
+
 model User {
   id             String    @id @default(cuid())
   name           String
@@ -542,11 +553,17 @@ model Order {
   deliveryCharge       Float         @default(0)
   totalAmount          Float
   couponCode           String?
-  status               OrderStatus   @default(PENDING)
-  stockDeducted        Boolean       @default(true)
-  stockRestored        Boolean       @default(false)
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  status                     OrderStatus                 @default(PENDING)
+  deliveredAt                DateTime?
+  deliveryConfirmationStatus DeliveryConfirmationStatus  @default(PENDING)
+  deliveryConfirmedAt        DateTime?
+  deliveryConfirmationMethod DeliveryConfirmationMethod?
+  deliveryConfirmedBy        String?
+  sellerCallNote             String?
+  stockDeducted              Boolean                     @default(true)
+  stockRestored              Boolean                     @default(false)
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
 
   masterCheckout      MasterCheckout?      @relation(fields: [masterCheckoutId], references: [id], onDelete: SetNull)
   user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -565,6 +582,7 @@ model Order {
   @@index([masterCheckoutId])
   @@index([orderNumber])
   @@index([status])
+  @@index([deliveryConfirmationStatus])
 }
 
 model OrderItem {
