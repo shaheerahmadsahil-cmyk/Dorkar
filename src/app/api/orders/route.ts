@@ -548,9 +548,12 @@ export async function POST(req: NextRequest) {
           email: store.email || store.owner.email,
           phone: store.phone || store.owner.phone,
           title: `New Order Received (${order.orderNumber})`,
-          message: `${order.customerName} placed a ৳${order.totalAmount} order in ${store.name}.`,
+          message: `Order ${order.orderNumber} for ৳${order.totalAmount} was placed in ${store.name}.`,
+          pushBody: `New order ${order.orderNumber} (৳${order.totalAmount}) in ${store.name}. Tap to view.`,
           type: "ORDER",
-          link: `/seller?tab=orders`,
+          orderId: order.id,
+          idempotencyKey: `order-new:${order.id}:${store.owner.id}`,
+          link: `/seller?tab=orders&orderId=${order.id}`,
         });
       }
     }

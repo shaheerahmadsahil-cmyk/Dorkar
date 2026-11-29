@@ -41,6 +41,14 @@ function SellerDashboardInner() {
   const [orders, setOrders] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(searchParams.get("orderId"));
+  const [pushConfigured, setPushConfigured] = useState(false);
+  const [pushPublicKey, setPushPublicKey] = useState<string | null>(null);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [sellerCoupons, setSellerCoupons] = useState<any[]>([]);
   const [scCode, setScCode] = useState("");
   const [scVal, setScVal] = useState("10");
@@ -120,7 +128,18 @@ function SellerDashboardInner() {
         setConversations(md.conversations || []);
         setUnreadMsgs(md.unreadTotal || 0);
       }
-      if (ntRes.ok) setNotifications((await ntRes.json()).notifications || []);
+      if (ntRes.ok) {
+        const ntData = await ntRes.json();
+        setNotifications(ntData.notifications || []);
+        setUnreadNotifs(ntData.unreadCount || 0);
+      }
+      const pushRes = await fetch("/api/push/subscribe", { cache: "no-store" }).catch(() => null);
+      if (pushRes && pushRes.ok) {
+        const pd = await pushRes.json();
+        setPushConfigured(Boolean(pd.configured));
+        setPushPublicKey(pd.publicKey || null);
+        setPushSubscribed(Boolean(pd.subscribed));
+      }
       if (cpRes.ok) setSellerCoupons((await cpRes.json()).coupons || []);
       await refreshUser();
     } finally {
@@ -132,6 +151,190 @@ function SellerDashboardInner() {
     if (user?.store) loadAll();
     else setLoading(false);
   }, [user, loadAll]);
+
+  // Real-time SSE notification stream
+  useEffect(() => {
+    if (!user?.store) return;
+    let es: EventSource | null = null;
+    let closed = false;
+
+    const connect = () => {
+      if (closed) return;
+      es = new EventSource("/api/notifications/stream");
+
+      es.addEventListener("sync", (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (typeof data.unreadCount === "number") {
+            setUnreadNotifs(data.unreadCount);
+          }
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener("notification", (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data);
+          const notif = data.notification;
+          if (!notif) return;
+          setNotifications((prev) => {
+            if (prev.some((n) => n.id === notif.id)) return prev;
+            return [notif, ...prev];
+          });
+          if (typeof data.unreadCount === "number") {
+            setUnreadNotifs(data.unreadCount);
+          } else {
+            setUnreadNotifs((c) => c + 1);
+          }
+          showToast(notif.title || "New notification received");
+          // Refresh seller orders & stats without full page reload
+          if (notif.type === "ORDER") {
+            fetch("/api/seller/orders", { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (d?.orders) setOrders(d.orders);
+              })
+              .catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      });
+
+      es.onerror = () => {
+        es?.close();
+        if (!closed) {
+          setTimeout(connect, 4000);
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      es?.close();
+    };
+  }, [user?.store, showToast]);
+
+  const markNotificationRead = async (id: string) => {
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      if (typeof d.unreadCount === "number") setUnreadNotifs(d.unreadCount);
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAll: true }),
+    });
+    if (res.ok) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadNotifs(0);
+      showToast("All notifications marked as read");
+    }
+  };
+
+  const openNotification = async (n: any) => {
+    if (!n.isRead) {
+      await markNotificationRead(n.id);
+    }
+    setNotifDropdownOpen(false);
+    if (n.orderId) {
+      setHighlightedOrderId(n.orderId);
+      setTab("orders");
+    } else if (n.link?.includes("tab=orders")) {
+      const match = n.link.match(/orderId=([^&]+)/);
+      if (match) setHighlightedOrderId(match[1]);
+      setTab("orders");
+    } else {
+      setTab("notifications");
+    }
+  };
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushStatusMsg(null);
+    try {
+      if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
+        setPushStatusMsg("Browser push notifications are not supported on this device/browser.");
+        return;
+      }
+      if (!pushConfigured || !pushPublicKey) {
+        setPushStatusMsg("Server VAPID keys are not configured yet. Contact admin to configure Web Push.");
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushStatusMsg("Notification permission was denied. Please allow notifications in browser settings.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      const padding = "=".repeat((4 - (pushPublicKey.length % 4)) % 4);
+      const base64 = (pushPublicKey + padding).replace(/-/g, "+").replace(/_/g, "/");
+      const rawData = window.atob(base64);
+      const outputArray = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: outputArray,
+      });
+
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
+      });
+      if (res.ok) {
+        setPushSubscribed(true);
+        setPushStatusMsg("Browser push notifications enabled for this device!");
+        showToast("Browser push notifications enabled!");
+      } else {
+        setPushStatusMsg("Failed to save push subscription on server.");
+      }
+    } catch (err) {
+      setPushStatusMsg(err instanceof Error ? err.message : "Could not enable push notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushStatusMsg(null);
+    try {
+      let endpoint = "";
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          endpoint = sub.endpoint;
+          await sub.unsubscribe();
+        }
+      }
+      await fetch("/api/push/subscribe", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint }),
+      });
+      setPushSubscribed(false);
+      setPushStatusMsg("Browser push notifications disabled.");
+      showToast("Browser push notifications disabled");
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   // Live poll active conversation
   const openConversation = useCallback(async (convId: string) => {
@@ -189,11 +392,97 @@ function SellerDashboardInner() {
               Store URL: <code>/store/{store.slug}</code>
             </p>
           </div>
-          {store.status === "APPROVED" && (
-            <Link href={`/store/${store.slug}`} className="bg-white text-emerald-900 font-bold px-4 py-2 rounded-xl text-xs">
-              View Public Store →
-            </Link>
-          )}
+          <div className="flex items-center gap-3">
+            {/* Notification Bell & Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifDropdownOpen((v) => !v)}
+                aria-label="Seller notifications"
+                className="relative p-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700 transition-colors"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 bg-[#F97316] text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center shadow">
+                    {unreadNotifs > 99 ? "99+" : unreadNotifs}
+                  </span>
+                )}
+              </button>
+
+              {notifDropdownOpen && (
+                <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white text-[#171717] border border-[#E5E7EB] rounded-2xl shadow-2xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F8FAFC]">
+                    <span className="font-bold text-xs">Notifications ({unreadNotifs} unread)</span>
+                    <div className="flex items-center gap-3 text-[11px]">
+                      {unreadNotifs > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="font-bold text-[#15803D] hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifDropdownOpen(false);
+                          setTab("notifications");
+                        }}
+                        className="font-semibold text-[#737373] hover:text-[#171717]"
+                      >
+                        View all
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-gray-500">No notifications yet.</div>
+                    ) : (
+                      notifications.slice(0, 8).map((n) => (
+                        <div
+                          key={n.id}
+                          className={`p-3.5 text-xs transition-colors ${!n.isRead ? "bg-emerald-50/70" : "bg-white hover:bg-gray-50"}`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openNotification(n)}
+                              className="text-left flex-1 min-w-0"
+                            >
+                              <div className="font-bold text-[#171717] flex items-center gap-1.5">
+                                {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#F97316] shrink-0" />}
+                                <span className="truncate">{n.title}</span>
+                              </div>
+                              <p className="text-[#737373] mt-0.5 line-clamp-2">{n.message}</p>
+                              <div className="text-[10px] text-gray-400 mt-1">
+                                {new Date(n.createdAt).toLocaleString()}
+                              </div>
+                            </button>
+                            {!n.isRead && (
+                              <button
+                                type="button"
+                                onClick={() => markNotificationRead(n.id)}
+                                className="text-[10px] font-bold text-[#15803D] hover:underline shrink-0"
+                              >
+                                Mark read
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {store.status === "APPROVED" && (
+              <Link href={`/store/${store.slug}`} className="bg-white text-emerald-900 font-bold px-4 py-2 rounded-xl text-xs">
+                View Public Store →
+              </Link>
+            )}
+          </div>
         </div>
       )}
 
@@ -243,7 +532,7 @@ function SellerDashboardInner() {
             { id: "messages", label: `Messages${unreadMsgs > 0 ? ` (${unreadMsgs})` : ""}`, icon: MessageCircle },
             { id: "coupons", label: "Store Coupons", icon: Tag },
             { id: "earnings", label: "Earnings & Payouts", icon: Wallet },
-            { id: "notifications", label: "Notifications", icon: Bell },
+            { id: "notifications", label: `Notifications${unreadNotifs > 0 ? ` (${unreadNotifs})` : ""}`, icon: Bell },
             { id: "settings", label: "Store & Shipping", icon: Settings },
           ].map((t) => (
             <button
@@ -540,7 +829,7 @@ function SellerDashboardInner() {
             </thead>
             <tbody className="divide-y">
               {orders.map((o) => (
-                <tr key={o.id}>
+                <tr key={o.id} className={highlightedOrderId === o.id ? "bg-amber-50 ring-2 ring-inset ring-[#F97316]" : ""}>
                   <td className="p-3 font-bold">{o.orderNumber}</td>
                   <td className="p-3">{o.customerName} ({o.customerPhone})</td>
                   <td className="p-3 font-bold text-emerald-700">{formatBDT(o.totalAmount)}</td>
@@ -767,21 +1056,134 @@ function SellerDashboardInner() {
 
       {/* NOTIFICATIONS */}
       {tab === "notifications" && (
-        <div className="space-y-3 text-xs">
-          {notifications.map((n) => (
-            <div key={n.id} className="bg-white border border-gray-200 rounded-2xl p-4 flex justify-between">
-              <div>
-                <strong className="text-sm">{n.title}</strong>
-                <p className="text-gray-600">{n.message}</p>
-              </div>
-              {n.link && <Link href={n.link} className="text-emerald-700 font-bold">Open →</Link>}
+        <div className="space-y-4 text-xs">
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-black text-[#171717]">Notification History</h2>
+              <p className="text-[#737373]">Real-time order updates and store alerts ({unreadNotifs} unread)</p>
             </div>
-          ))}
+            {unreadNotifs > 0 && (
+              <button
+                type="button"
+                onClick={markAllNotificationsRead}
+                className="bg-[#15803D] hover:bg-[#166534] text-white font-bold px-4 py-2 rounded-xl transition-colors"
+              >
+                Mark All as Read
+              </button>
+            )}
+          </div>
+
+          {notifications.length === 0 ? (
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl p-8 text-center text-gray-500">
+              No notifications yet. You will be alerted here in real time when customers place orders.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                    !n.isRead
+                      ? "bg-emerald-50/70 border-emerald-200"
+                      : "bg-white border-[#E5E7EB]"
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      {!n.isRead && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#F97316] text-white text-[10px] font-bold">
+                          NEW
+                        </span>
+                      )}
+                      <strong className="text-sm text-[#171717]">{n.title}</strong>
+                    </div>
+                    <p className="text-[#737373]">{n.message}</p>
+                    <div className="text-[11px] text-gray-400">
+                      {new Date(n.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {!n.isRead && (
+                      <button
+                        type="button"
+                        onClick={() => markNotificationRead(n.id)}
+                        className="px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-[#15803D] font-bold hover:bg-emerald-50"
+                      >
+                        Mark as Read
+                      </button>
+                    )}
+                    {(n.orderId || n.link) && (
+                      <button
+                        type="button"
+                        onClick={() => openNotification(n)}
+                        className="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold"
+                      >
+                        View Order →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* STORE & SHIPPING SETTINGS */}
       {tab === "settings" && (
+        <div className="space-y-6 max-w-2xl">
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-bold text-base text-[#171717]">Browser Push Notifications</h2>
+                <p className="text-[#737373] mt-0.5">
+                  Receive instant desktop/mobile browser alerts even when your seller tab is in the background.
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                  pushSubscribed ? "bg-emerald-100 text-[#15803D]" : "bg-gray-100 text-gray-600"
+                }`}
+              >
+                {pushSubscribed ? "Active on this account" : "Disabled"}
+              </span>
+            </div>
+
+            {pushStatusMsg && (
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] text-[#171717] font-medium">
+                {pushStatusMsg}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              {!pushSubscribed ? (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className="bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl transition-colors"
+                >
+                  {pushBusy ? "Enabling..." : "Enable Notifications"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleDisablePush}
+                  className="bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl transition-colors"
+                >
+                  {pushBusy ? "Disabling..." : "Disable Notifications"}
+                </button>
+              )}
+            </div>
+
+            {!pushConfigured && (
+              <p className="text-[11px] text-amber-700">
+                Note: Server VAPID keys (<code>NEXT_PUBLIC_VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, <code>VAPID_SUBJECT</code>) must be configured in the environment to deliver Web Push.
+              </p>
+            )}
+          </div>
+
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -820,6 +1222,7 @@ function SellerDashboardInner() {
             Save Store Settings
           </button>
         </form>
+        </div>
       )}
         </div>
       </div>

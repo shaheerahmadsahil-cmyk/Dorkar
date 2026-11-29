@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { sendPushToUser } from "./push";
 
 export async function dispatchNotification(params: {
   userId: string;
@@ -8,11 +9,25 @@ export async function dispatchNotification(params: {
   message: string;
   type?: "ORDER" | "MESSAGE" | "PAYMENT" | "COURIER" | "RETURN" | "STORE";
   link?: string;
+  orderId?: string;
+  idempotencyKey?: string;
+  pushBody?: string;
 }) {
-  // 1. Always persist in-app notification
-  await prisma.notification.create({
+  // 1. Idempotent persistent in-app notification
+  if (params.idempotencyKey) {
+    const existing = await prisma.notification.findUnique({
+      where: { idempotencyKey: params.idempotencyKey },
+    });
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const notification = await prisma.notification.create({
     data: {
       userId: params.userId,
+      orderId: params.orderId || null,
+      idempotencyKey: params.idempotencyKey || null,
       title: params.title,
       message: params.message,
       type: params.type || "ORDER",
@@ -20,7 +35,16 @@ export async function dispatchNotification(params: {
     },
   });
 
-  // 2. Optional Email via Resend when RESEND_API_KEY is configured
+  // 2. Web Push notification (non-blocking; failure never deletes in-app notification)
+  sendPushToUser({
+    userId: params.userId,
+    title: params.title,
+    body: params.pushBody || params.message,
+    url: params.link || "/seller?tab=orders",
+    tag: params.orderId ? `dorkar-order-${params.orderId}` : `dorkar-${params.type || "ORDER"}`,
+  }).catch((err) => console.error("Push dispatch error:", err));
+
+  // 3. Optional Email via Resend when RESEND_API_KEY is configured
   if (params.email && process.env.RESEND_API_KEY) {
     const domain = process.env.RESEND_EMAIL_DOMAIN?.trim();
     const from =
@@ -43,7 +67,7 @@ export async function dispatchNotification(params: {
     }).catch((err) => console.error("Resend email error:", err));
   }
 
-  // 3. Optional SMS via Bangladesh SMS provider when SMS_API_URL & SMS_API_KEY are configured
+  // 4. Optional SMS via Bangladesh SMS provider when SMS_API_URL & SMS_API_KEY are configured
   if (params.phone && process.env.SMS_API_URL && process.env.SMS_API_KEY) {
     fetch(process.env.SMS_API_URL, {
       method: "POST",
@@ -59,4 +83,6 @@ export async function dispatchNotification(params: {
       }),
     }).catch((err) => console.error("SMS dispatch error:", err));
   }
+
+  return notification;
 }
